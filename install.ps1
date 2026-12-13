@@ -22,6 +22,9 @@ function Compose {
 }
 
 Write-Host "`n== CS2 match bot setup ==`n"
+Write-Host 'The match bot runs in Docker, so Docker Desktop must be installed and running whenever you'
+Write-Host 'want new matches downloaded. This script checks for it and can install it.'
+Write-Host ''
 
 # 1. Docker
 if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
@@ -61,6 +64,15 @@ if (Test-Path .env) {
     ) | Set-Content -Encoding ascii .env
     Write-Host 'Saved settings to .env.'
 }
+# The app connects to the bot with this token. Older setups have none yet: add one.
+if (-not (Select-String -Path .env -Pattern '^BOT_TOKEN=.+' -Quiet)) {
+    $bytes = New-Object byte[] 24
+    [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
+    $token = -join ($bytes | ForEach-Object { $_.ToString('x2') })
+    $lines = @(Get-Content .env | Where-Object { $_ -notmatch '^BOT_TOKEN=' }) + "BOT_TOKEN=$token"
+    $lines | Set-Content -Encoding ascii .env
+    Write-Host 'Made a bot token for the viewer app.'
+}
 $demosFolder = ((Get-Content .env | Where-Object { $_ -like 'DEMOS_FOLDER=*' }) -replace '^DEMOS_FOLDER=', '').Trim()
 if (-not $demosFolder) { $demosFolder = '.\demos' }
 New-Item -ItemType Directory -Force -Path data, $demosFolder | Out-Null
@@ -87,7 +99,12 @@ do {
 # 6. Start
 Compose up -d
 $resolved = (Resolve-Path -LiteralPath $demosFolder).Path
-Write-Host "`nThe bot is running and starts again with Docker Desktop."
+$envValue = { param($name) ((Get-Content .env | Where-Object { $_ -like "$name=*" }) -replace "^$name=", '').Trim() }
+$port = & $envValue 'STATUS_PORT'
+if (-not $port) { $port = '8730' }
+Write-Host "`nThe bot is running, and starts again whenever Docker Desktop starts."
 Write-Host "New demos are saved to: $resolved"
-Write-Host 'In the CS2 2D Viewer app, click "Add folder" and choose that folder; matches then show up on their own.'
-Write-Host 'Status: http://127.0.0.1:8730/status    Log: docker compose logs -f    Stop: docker compose down'
+Write-Host "`nTo connect the CS2 2D Viewer app, open Match bot and enter:"
+Write-Host "  Address: http://127.0.0.1:$port"
+Write-Host "  Token:   $(& $envValue 'BOT_TOKEN')"
+Write-Host "`nLog: docker compose logs -f    Stop: docker compose down"

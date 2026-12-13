@@ -11,7 +11,10 @@ import { gameInfoFrom, GcUnavailableError, tokenProblem, type GameCoordinator } 
 import { demoBaseName, downloadDemo, DemoGoneError } from "../src/download.ts";
 import { applyInbox, postToInbox } from "../src/inbox.ts";
 import { Store, type Player, type State } from "../src/store.ts";
-import { statusJson } from "../src/status.ts";
+import { startApiServer, statusJson, tokenMatches, type BotView } from "../src/api.ts";
+import { cleanShareCode, InputError } from "../src/actions.ts";
+import { mapFromHeader } from "../src/demo-header.ts";
+import type { Config } from "../src/config.ts";
 
 // A share code with known contents (from the sharecode libraries' own docs).
 const CODE = "CSGO-GADqf-jjyJ8-cSP2r-smZRo-TO2xK";
@@ -200,12 +203,103 @@ test("the inbox adds and removes players without touching state.json directly", 
   assert.deepEqual(Store.read(path.join(dir, "state.json")).players.length, 1);
 });
 
-test("the status page leaves out auth codes", () => {
+/** A demo header like CS2 writes: "PBDEMS2\0", 8 bytes, then a CDemoFileHeader frame with map_name. */
+function demoHeader(map: string): Buffer {
+  const msg = Buffer.concat([Buffer.from([0x0a, 7]), Buffer.from("PBDEMS2"), Buffer.from([0x2a, map.length]), Buffer.from(map)]);
+  return Buffer.concat([Buffer.from("PBDEMS2\0"), Buffer.alloc(8), Buffer.from([1, 0, msg.length]), msg]);
+}
+
+test("reads the map name from a demo header", () => {
+  assert.equal(mapFromHeader(demoHeader("de_mirage")), "de_mirage");
+  assert.equal(mapFromHeader(Buffer.from("nope")), null);
+});
+
+test("pulls share codes out of pasted text", () => {
+  assert.equal(cleanShareCode(`  ${CODE} `), CODE);
+  assert.equal(cleanShareCode(`steam://rungame/730/76561202255233023/+csgo_download_match%20${CODE}`), CODE);
+  assert.throws(() => cleanShareCode("CSGO-nope"), InputError);
+});
+
+test("checks the bot token", () => {
+  assert.ok(tokenMatches("Bearer s3cret", "s3cret"));
+  assert.ok(!tokenMatches("Bearer s3cre", "s3cret"));
+  assert.ok(!tokenMatches(undefined, "s3cret"));
+  assert.ok(!tokenMatches("Bearer ", ""));
+});
+
+test("the API needs the token, serves demos from the demos folder only, and never shows auth codes", async () => {
+  const root = tmp();
+  const config: Config = {
+    apiKey: "K",
+    dataDir: path.join(root, "data"),
+    demosDir: path.join(root, "demos"),
+    pollMinutes: 10,
+    statusPort: 0,
+    apiToken: "tok-123",
+  };
+  fs.mkdirSync(config.demosDir, { recursive: true });
+  const demoFile = path.join(config.demosDir, "a.dem");
+  fs.writeFileSync(demoFile, Buffer.concat([demoHeader("de_nuke"), Buffer.alloc(1000)]));
+
   const state: State = { players: [player({ authCode: "SECR-ETAUT-HCOD" })], matches: {} };
-  addMatch(state, CODE, "76561198000000001", 0);
-  const json = JSON.stringify(statusJson({ state: () => state, connected: () => true, lastPoll: () => null, demosDir: "/demos" }));
-  assert.ok(!json.includes("SECR"));
-  assert.ok(json.includes(CODE_ID));
+  const m = addMatch(state, CODE, "76561198000000001", 0);
+  m.status = "downloaded";
+  m.file = demoFile;
+  const outside = addMatch(state, CODE2, "76561198000000001", 0);
+  outside.status = "downloaded";
+  outside.file = path.join(root, "elsewhere.dem");
+  fs.writeFileSync(outside.file, "x");
+
+  let checks = 0;
+  const view: BotView = { state: () => state, connected: () => true, accountInUse: () => false, lastPoll: () => 5, checkNow: () => checks++ };
+  const server = startApiServer(config, view, () => {});
+  await new Promise<void>((r) => server.once("listening", r));
+  const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  const auth = { Authorization: "Bearer tok-123" };
+  try {
+    assert.equal((await fetch(`${base}/health`)).status, 200);
+    assert.equal((await fetch(`${base}/api/status`)).status, 401);
+    assert.equal((await fetch(`${base}/api/status`, { headers: { Authorization: "Bearer wrong" } })).status, 401);
+
+    const pre = await fetch(`${base}/api/status`, { method: "OPTIONS" });
+    assert.equal(pre.status, 204);
+    assert.equal(pre.headers.get("access-control-allow-private-network"), "true");
+
+    const res = await fetch(`${base}/api/status`, { headers: auth });
+    const text = await res.text();
+    assert.equal(res.status, 200);
+    assert.ok(!text.includes("SECR"));
+    const st = JSON.parse(text);
+    const row = st.matches.find((x: { matchId: string }) => x.matchId === CODE_ID);
+    assert.equal(row.map, "de_nuke");
+    assert.equal(row.size, fs.statSync(demoFile).size);
+
+    const dl = await fetch(`${base}/api/demos/${CODE_ID}`, { headers: auth });
+    assert.equal(dl.status, 200);
+    assert.deepEqual(Buffer.from(await dl.arrayBuffer()), fs.readFileSync(demoFile));
+    assert.equal((await fetch(`${base}/api/demos/${decodeShareCode(CODE2).matchId}`, { headers: auth })).status, 403);
+    assert.equal((await fetch(`${base}/api/demos/123`, { headers: auth })).status, 404);
+
+    const bad = await fetch(`${base}/api/backfill`, { method: "POST", headers: auth, body: JSON.stringify({ shareCode: "nope" }) });
+    assert.equal(bad.status, 400);
+    assert.match((await bad.json()).error, /share code/);
+
+    assert.equal((await fetch(`${base}/api/check`, { method: "POST", headers: auth })).status, 202);
+    assert.equal((await fetch(`${base}/api/players/76561198000000001`, { method: "DELETE", headers: auth })).status, 200);
+    assert.equal(checks, 2);
+    assert.equal(fs.readdirSync(path.join(config.dataDir, "inbox")).length, 1); // removal queued for the bot
+  } finally {
+    server.close();
+  }
+});
+
+test("statusJson works without a saved file", () => {
+  const state: State = { players: [], matches: {} };
+  addMatch(state, CODE, "p", 0);
+  const cfg = { pollMinutes: 10 } as Config;
+  const st = statusJson(cfg, { state: () => state, connected: () => false, accountInUse: () => true, lastPoll: () => null, checkNow: () => {} });
+  assert.equal(st.accountInUse, true);
+  assert.equal(st.matches[0]!.size, null);
 });
 
 let hasBzip2 = true;

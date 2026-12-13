@@ -38,6 +38,8 @@ export interface Match {
   matchTime?: number;
   demoUrl?: string;
   file?: string;
+  /** Map name from the demo header, read once the demo is saved. */
+  map?: string | null;
   error?: string;
 }
 

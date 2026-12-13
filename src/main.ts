@@ -10,12 +10,13 @@ import readline from "node:readline/promises";
 import SteamUser from "steam-user";
 import { loadConfig, stateFile, tokenFile, type Config } from "./config.ts";
 import { Store } from "./store.ts";
-import { isAuthCode, isShareCode, isSteamId64, nextShareCode, SteamApiError } from "./steam-api.ts";
+import { nextShareCode } from "./steam-api.ts";
 import { SteamBot } from "./gc.ts";
 import { downloadDemo } from "./download.ts";
 import { pollOnce } from "./poll.ts";
 import { applyInbox, postToInbox, readInbox } from "./inbox.ts";
-import { startStatusServer } from "./status.ts";
+import { startApiServer } from "./api.ts";
+import { followPlayer, startBackfill } from "./actions.ts";
 
 const log = (msg: string) => console.log(`${new Date().toISOString()} ${msg}`);
 
@@ -57,12 +58,6 @@ async function run(config: Config) {
     // Stay up: the status page says so, share codes are still followed, and a fresh `login` is picked up.
     log((e as Error).message);
   }
-  const server = startStatusServer(
-    config.statusPort,
-    { state: () => store.state, connected: () => bot.connected, lastPoll: () => lastPoll, demosDir: config.demosDir },
-    log,
-  );
-
   let running = false;
   const pass = async () => {
     if (running) return;
@@ -89,6 +84,18 @@ async function run(config: Config) {
       running = false;
     }
   };
+
+  const server = startApiServer(
+    config,
+    {
+      state: () => store.state,
+      connected: () => bot.connected,
+      accountInUse: () => bot.accountInUse,
+      lastPoll: () => lastPoll,
+      checkNow: () => void pass(),
+    },
+    log,
+  );
 
   // First pass once the Game Coordinator is up (or after a minute, so share codes still get found).
   bot.waitForLogin(60_000).then(pass);
@@ -158,24 +165,14 @@ async function addPlayer(config: Config, args: string[]) {
   console.log("  1. Their SteamID64 (17 digits starting with 7656; steamid.io finds it from a profile link).");
   console.log("  2. Their match history authentication code: https://help.steampowered.com/en/wizard/HelpWithGameIssue/?appid=730&issueid=128");
   console.log("     (Counter-Strike 2 > match history; looks like AAAA-AAAAA-AAAA).");
-  console.log("  3. The share code of one of their recent matches: CS2 > Watch > Your Matches > ... > Copy share link");
+  console.log("  3. The share code of one of their recent matches. The authentication code page above lists the latest one");
   console.log("     (looks like CSGO-xxxxx-xxxxx-xxxxx-xxxxx-xxxxx).\n");
 
-  const steamId = (args[0] ?? (await ask("SteamID64: "))).trim();
-  if (!isSteamId64(steamId)) throw new Error(`${steamId} isn't a SteamID64.`);
-  const authCode = (args[1] ?? (await ask("Match history authentication code: "))).trim().toUpperCase();
-  if (!isAuthCode(authCode)) throw new Error("That doesn't look like an authentication code (AAAA-AAAAA-AAAA).");
-  const shareCode = (args[2] ?? (await ask("A recent share code: "))).trim().replace(/^.*?(CSGO-)/i, "CSGO-");
-  if (!isShareCode(shareCode)) throw new Error("That doesn't look like a share code (CSGO-xxxxx-xxxxx-xxxxx-xxxxx-xxxxx).");
-
-  // Asking Steam for the next code proves the key, auth code and share code all belong together.
-  try {
-    await nextShareCode(config.apiKey, steamId, authCode, shareCode);
-  } catch (e) {
-    if (e instanceof SteamApiError) throw new Error(`Steam didn't accept those details: ${e.message}`);
-    throw e;
-  }
-  postToInbox(config.dataDir, { action: "add", player: { steamId, authCode, lastCode: shareCode, addedAt: Date.now() } });
+  const steamId = await followPlayer(config, {
+    steamId: args[0] ?? (await ask("SteamID64: ")),
+    authCode: args[1] ?? (await ask("Match history authentication code: ")),
+    shareCode: args[2] ?? (await ask("A recent share code: ")),
+  });
   console.log(`\nSteam accepted the details. The bot will follow ${steamId} and download this match and every later one.`);
 }
 
@@ -192,25 +189,9 @@ async function backfill(config: Config, args: string[]) {
   console.log("Give the share code of an older match. The bot downloads it and every match after it");
   console.log("(Valve deletes demos after a few weeks, so older ones are skipped as expired).\n");
 
-  const shareCode = (args[0] ?? (await ask("Share code to backfill from: "))).trim().replace(/^.*?(CSGO-)/i, "CSGO-");
-  if (!isShareCode(shareCode)) throw new Error("That doesn't look like a share code (CSGO-xxxxx-xxxxx-xxxxx-xxxxx-xxxxx).");
-
-  // Find whose match it is: Steam only accepts a share code from that player's own history.
-  let lastError: Error | null = null;
-  for (const p of players) {
-    try {
-      await nextShareCode(config.apiKey, p.steamId, p.authCode, shareCode);
-    } catch (e) {
-      if (!(e instanceof SteamApiError && e.status === 412)) lastError = e as Error;
-      continue; // 412: not this player's match
-    }
-    postToInbox(config.dataDir, { action: "backfill", steamId: p.steamId, shareCode });
-    console.log(`Steam accepted it (a match of ${p.steamId}). The bot will download that match and every one after it.`);
-    console.log("Follow along with: docker compose logs -f");
-    return;
-  }
-  if (lastError) throw new Error(`Couldn't check that share code with Steam: ${lastError.message}`);
-  throw new Error("Steam doesn't recognise that share code as a match of anyone the bot follows.");
+  const steamId = await startBackfill(config, players, args[0] ?? (await ask("Share code to backfill from: ")));
+  console.log(`Steam accepted it (a match of ${steamId}). The bot will download that match and every one after it.`);
+  console.log("Follow along with: docker compose logs -f");
 }
 
 function list(config: Config) {

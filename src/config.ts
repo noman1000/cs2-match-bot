@@ -10,6 +10,8 @@ export interface Config {
   demosDir: string;
   pollMinutes: number;
   statusPort: number;
+  /** Password the app sends to use the API. Without it the API is off. */
+  apiToken: string;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -23,6 +25,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     demosDir: path.resolve(env.DEMOS_DIR ?? "demos"),
     pollMinutes: num("POLL_MINUTES", 10, 2),
     statusPort: num("STATUS_PORT", 8730, 1),
+    apiToken: (env.BOT_TOKEN ?? "").trim(),
   };
 }
 

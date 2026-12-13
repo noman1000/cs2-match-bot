@@ -54,7 +54,10 @@ The script checks Docker, asks for the API key and where to save demos, builds t
 bot account in (password and Steam Guard are asked inside the container; only a login token is
 kept, in `data/refresh-token`), adds players, and starts the bot. It's safe to run again.
 
-Then, in the CS2 2D Viewer app, click **Add folder** and choose the demos folder.
+At the end it prints the bot's **address and token**. In the CS2 2D Viewer app, enter them under
+**Match bot**: the app then lists the matches the bot has found, opens them, and lets you follow
+players and fetch older matches. (Or click **Add folder** and choose the demos folder; new demos
+show up there too.)
 
 ## Everyday use
 
@@ -71,8 +74,20 @@ docker compose down                                   # stop the bot
 docker compose up -d --build                          # start it again / after updating
 ```
 
-The status page at <http://127.0.0.1:8730/status> (this computer only) shows the same as `list`, as
-JSON; `/health` answers 200 while the bot is connected to CS2.
+Everything here can also be done from the app's **Match bot** panel.
+
+### Running it on a server
+
+Run the installer on the server (Linux: `install.sh`), then set `BIND_ADDRESS=0.0.0.0` in `.env` and
+run `docker compose up -d`, so other computers on your network can reach the bot. In the app, use
+the server's address, e.g. `http://192.168.1.20:8730`, and the token from `.env`. Every request needs
+the token; don't forward the port to the internet.
+
+### API
+
+The app talks to the bot over HTTP on `STATUS_PORT` (default 8730). Every route but `/health`
+needs `Authorization: Bearer <BOT_TOKEN>`; see `src/api.ts` for the list. Auth codes and the
+Steam API key never appear in any answer.
 
 ## How it works
 
@@ -99,7 +114,8 @@ weeks, so anything older is marked expired. Sites like Leetify and csstats.gg sh
 their match pages.
 
 Settings are in `.env` (see `.env.example`): `STEAM_API_KEY`, `DEMOS_FOLDER`, `POLL_MINUTES`,
-`STATUS_PORT`. `data/` holds the login token and the auth codes: keep it private.
+`STATUS_PORT`, `BOT_TOKEN`, `BIND_ADDRESS`. `data/` holds the login token and the auth codes: keep it
+private.
 
 ## Development
 
@@ -119,5 +135,7 @@ DATA_DIR=./data DEMOS_DIR=./demos STEAM_API_KEY=… node src/main.ts run
 | `src/poll.ts` | One pass: find new matches, fetch links, download, retry rules |
 | `src/download.ts` | Streams a demo through bzip2 into `<name>.dem.part`, then renames it |
 | `src/inbox.ts` | `add-player` / `remove-player` requests, applied by the running bot |
-| `src/status.ts` | The localhost status page |
+| `src/api.ts` | The HTTP API the app uses (token-checked) |
+| `src/actions.ts` | Following a player and starting a backfill, shared by commands and API |
+| `src/demo-header.ts` | Reads the map name from a saved demo |
 | `src/main.ts` | Commands: `run`, `login`, `add-player`, `remove-player`, `backfill`, `list` |

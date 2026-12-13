@@ -16,6 +16,9 @@ ask() { # ask "question" [default]
 echo
 echo "== CS2 match bot setup =="
 echo
+echo "The match bot runs in Docker, so Docker must be installed and running whenever you want new"
+echo "matches downloaded. This script checks for it and can install it on Linux."
+echo
 
 # 1. Docker
 if ! command -v docker >/dev/null 2>&1; then
@@ -60,6 +63,14 @@ EOF
   umask 022
   echo "Saved settings to .env."
 fi
+# The app connects to the bot with this token. Older setups have none yet: add one.
+if ! grep -q '^BOT_TOKEN=.' .env; then
+  token="$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+  grep -v '^BOT_TOKEN=' .env > .env.tmp || true
+  echo "BOT_TOKEN=$token" >> .env.tmp
+  mv .env.tmp .env
+  echo "Made a bot token for the viewer app."
+fi
 demos_folder="$(grep '^DEMOS_FOLDER=' .env | cut -d= -f2-)"
 demos_folder="${demos_folder:-./demos}"
 mkdir -p data "$demos_folder"
@@ -86,8 +97,16 @@ done
 
 # 6. Start
 docker compose up -d
+port="$(grep '^STATUS_PORT=' .env | cut -d= -f2-)"
+bind="$(grep '^BIND_ADDRESS=' .env | cut -d= -f2-)"
+host=127.0.0.1
+if [ "$bind" = "0.0.0.0" ]; then host="$(hostname -I 2>/dev/null | awk '{print $1}')"; host="${host:-this-server}"; fi
 echo
-echo "The bot is running and starts again with Docker."
+echo "The bot is running, and starts again whenever Docker starts."
 echo "New demos are saved to: $(cd "$demos_folder" && pwd)"
-echo "In the CS2 2D Viewer app, click \"Add folder\" and choose that folder; matches then show up on their own."
-echo "Status: http://127.0.0.1:8730/status    Log: docker compose logs -f    Stop: docker compose down"
+echo
+echo "To connect the CS2 2D Viewer app, open Match bot and enter:"
+echo "  Address: http://$host:${port:-8730}"
+echo "  Token:   $(grep '^BOT_TOKEN=' .env | cut -d= -f2-)"
+echo
+echo "Log: docker compose logs -f    Stop: docker compose down"
