@@ -10,8 +10,14 @@ services:
     volumes:
       # Login token and what the bot has seen.
       - ./data:/data
-      # Finished demos. Point the CS2 2D Viewer's "Add folder" at this folder.
-      - ${DEMOS_FOLDER:-./demos}:/demos
+      # Finished demos. Point the CS2 2D Viewer's "Add folder" at this folder. The installers create
+      # it; if it's missing (say a NAS share isn't mounted), the bot doesn't start, instead of
+      # Docker creating an empty folder on the local disk and filling that.
+      - type: bind
+        source: ${DEMOS_FOLDER:-./demos}
+        target: /demos
+        bind:
+          create_host_path: false
     ports:
       # The API the viewer app connects to. Only this computer can reach it unless BIND_ADDRESS
       # is set to 0.0.0.0 in .env (for a bot on a server); it always needs BOT_TOKEN.

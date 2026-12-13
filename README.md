@@ -82,7 +82,7 @@ kept, in `data/refresh-token`), adds players, and starts the bot. It's safe to r
 also skip its login and player steps and do both from the app afterwards.
 
 At the end it prints the bot's **address and token**. In the CS2 2D Viewer app, choose **Match
-bot** → **Connect to another computer** and enter them: the app then lists the matches the bot has
+bot** → **On another computer** and enter them: the app then lists the matches the bot has
 found, opens them, logs the bot account in, follows players and fetches older matches. (Or click
 **Add folder** and choose the demos folder; new demos show up there too.) If the app runs on the
 same PC, it finds a script-installed bot by itself and offers to connect.
@@ -105,6 +105,8 @@ docker compose up -d --build                          # start it again / after u
 Everything here can also be done from the app's **Match bot** panel.
 
 ### Running it on a server
+
+Full step-by-step guide (storage, NAS shares, backups, monitoring, updates): [INSTALL-DOCKER.md](INSTALL-DOCKER.md).
 
 Run the installer on the server (Linux: `install.sh`), then set `BIND_ADDRESS=0.0.0.0` in `.env` and
 run `docker compose up -d`, so other computers on your network can reach the bot. In the app, use
