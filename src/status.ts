@@ -17,7 +17,7 @@ export function statusJson(s: StatusSource) {
     connected: s.connected(),
     lastPoll: s.lastPoll(),
     demosDir: s.demosDir,
-    players: st.players.map((p) => ({ steamId: p.steamId, lastCode: p.lastCode, error: p.error ?? null })),
+    players: st.players.map((p) => ({ steamId: p.steamId, lastCode: p.lastCode, backfillFrom: p.backfillFrom ?? null, error: p.error ?? null })),
     matches: Object.values(st.matches)
       .sort((a, b) => (b.matchTime ?? b.foundAt) - (a.matchTime ?? a.foundAt))
       .map((m) => ({

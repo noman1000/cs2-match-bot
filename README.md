@@ -64,6 +64,7 @@ Run these in this folder:
 docker compose logs -f                                # what the bot is doing
 docker compose run --rm match-bot add-player          # follow another player
 docker compose run --rm match-bot remove-player       # stop following one
+docker compose run --rm match-bot backfill            # also fetch older matches (asks for one share code)
 docker compose exec match-bot node src/main.ts list   # players and recent matches
 docker compose run --rm match-bot login               # log in again (new token is picked up live)
 docker compose down                                   # stop the bot
@@ -88,6 +89,15 @@ A match whose demo isn't ready yet is retried with growing gaps for about a day.
 after a few weeks, so a match found later than that is marked expired. Two followed friends in the
 same match share one download. Demos are about 100–300 MB each and are never deleted by the bot.
 
+### Older matches
+
+The bot only walks forward from the share code it was given, so it starts with your latest match.
+To fetch older ones, run `backfill` and paste the share code of an older match. Steam checks which
+followed player it belongs to; the bot then downloads that match and every one after it, skipping
+those it already has, while new matches keep arriving as usual. Valve deletes demos after a few
+weeks, so anything older is marked expired. Sites like Leetify and csstats.gg show share codes on
+their match pages.
+
 Settings are in `.env` (see `.env.example`): `STEAM_API_KEY`, `DEMOS_FOLDER`, `POLL_MINUTES`,
 `STATUS_PORT`. `data/` holds the login token and the auth codes: keep it private.
 
@@ -110,4 +120,4 @@ DATA_DIR=./data DEMOS_DIR=./demos STEAM_API_KEY=… node src/main.ts run
 | `src/download.ts` | Streams a demo through bzip2 into `<name>.dem.part`, then renames it |
 | `src/inbox.ts` | `add-player` / `remove-player` requests, applied by the running bot |
 | `src/status.ts` | The localhost status page |
-| `src/main.ts` | Commands: `run`, `login`, `add-player`, `remove-player`, `list` |
+| `src/main.ts` | Commands: `run`, `login`, `add-player`, `remove-player`, `backfill`, `list` |

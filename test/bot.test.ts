@@ -279,3 +279,51 @@ test("while the Game Coordinator is down, matches wait without using up tries", 
   assert.equal(waiting.length, 2);
   assert.ok(waiting.every((m) => m.attempts === 0 && m.nextTryAt === undefined));
 });
+
+test("backfill walks forward from an older code without moving lastCode, then stops", async () => {
+  // History: OLD -> CODE2 -> CODE (newest, already known as lastCode).
+  const OLD = CODE3;
+  const state: State = { players: [player({ lastCode: CODE })], matches: {} };
+  addMatch(state, CODE, "76561198000000001", 0);
+  const dir = tmp();
+  postToInbox(dir, { action: "backfill", steamId: "76561198000000001", shareCode: OLD });
+  postToInbox(dir, { action: "backfill", steamId: "76561198000099999", shareCode: OLD }); // unknown player: ignored
+  assert.equal(applyInbox(dir, state, 1).length, 2);
+  const p = state.players[0]!;
+  assert.equal(p.backfillFrom, OLD);
+  assert.ok(state.matches[decodeShareCode(OLD).matchId]); // the backfill code itself is queued
+
+  const chain: Record<string, string | null> = { [OLD]: CODE2, [CODE2]: CODE, [CODE]: null };
+  const r = await pollOnce({
+    state,
+    save: () => {},
+    nextCode: async (_p, known) => chain[known] ?? null,
+    gc: { requestGame: async (code) => ({ matchId: decodeShareCode(code).matchId, matchTime: 1, demoUrl: `http://r/${code}.dem.bz2` }) },
+    download: async (_u, name) => `/demos/${name}.dem`,
+    log: () => {},
+    now: () => 2,
+  });
+  assert.equal(r.found, 1); // CODE2 is new; CODE was already known
+  assert.equal(r.saved, 3);
+  assert.equal(p.lastCode, CODE);
+  assert.equal(p.backfillFrom, undefined);
+  assert.equal(Object.keys(state.matches).length, 3);
+});
+
+test("a backfill Steam stops accepting is dropped instead of retried forever", async () => {
+  const state: State = { players: [player({ lastCode: CODE, backfillFrom: CODE2 })], matches: {} };
+  await pollOnce({
+    state,
+    save: () => {},
+    nextCode: async (_p, known) => {
+      if (known === CODE2) throw new SteamApiError(412, "no");
+      return null;
+    },
+    gc: { requestGame: async () => null },
+    download: async () => assert.fail(),
+    log: () => {},
+    now: () => 0,
+  });
+  assert.equal(state.players[0]!.backfillFrom, undefined);
+  assert.equal(state.players[0]!.error, undefined);
+});

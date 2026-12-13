@@ -6,7 +6,10 @@ import path from "node:path";
 import type { Player, State } from "./store.ts";
 import { addMatch } from "./poll.ts";
 
-export type InboxItem = { action: "add"; player: Player } | { action: "remove"; steamId: string };
+export type InboxItem =
+  | { action: "add"; player: Player }
+  | { action: "remove"; steamId: string }
+  | { action: "backfill"; steamId: string; shareCode: string };
 
 export const inboxDir = (dataDir: string) => path.join(dataDir, "inbox");
 
@@ -43,7 +46,13 @@ export function applyInbox(dataDir: string, state: State, now: number): string[]
   const done: string[] = [];
   for (const { file, item } of readInbox(dataDir)) {
     applyItem(state, item, now);
-    done.push(item.action === "add" ? `Now following ${item.player.steamId}.` : `Stopped following ${item.steamId}.`);
+    done.push(
+      item.action === "add"
+        ? `Now following ${item.player.steamId}.`
+        : item.action === "remove"
+          ? `Stopped following ${item.steamId}.`
+          : `Backfilling ${item.steamId} from ${item.shareCode}.`,
+    );
     fs.rmSync(file, { force: true });
   }
   return done;
@@ -52,6 +61,13 @@ export function applyInbox(dataDir: string, state: State, now: number): string[]
 export function applyItem(state: State, item: InboxItem, now: number) {
   if (item.action === "remove") {
     state.players = state.players.filter((p) => p.steamId !== item.steamId);
+    return;
+  }
+  if (item.action === "backfill") {
+    const p = state.players.find((x) => x.steamId === item.steamId);
+    if (!p) return;
+    p.backfillFrom = item.shareCode;
+    addMatch(state, item.shareCode, p.steamId, now);
     return;
   }
   const p = item.player;

@@ -52,6 +52,7 @@ export async function pollOnce(d: PollDeps): Promise<{ found: number; saved: num
         p.lastCode = next;
         found++;
       }
+      found += await backfillStep(p, d, now);
       delete p.error;
     } catch (e) {
       p.error = (e as Error).message;
@@ -77,6 +78,35 @@ export async function pollOnce(d: PollDeps): Promise<{ found: number; saved: num
     d.save();
   }
   return { found, saved };
+}
+
+/**
+ * Walks a backfill forward from an older share code, up to MAX_NEW_PER_PASS matches a pass, and
+ * stops when it reaches the matches the normal check already knows. Returns how many it found.
+ */
+async function backfillStep(p: Player, d: PollDeps, now: () => number): Promise<number> {
+  let found = 0;
+  while (p.backfillFrom && found < MAX_NEW_PER_PASS) {
+    let next: string | null;
+    try {
+      next = await d.nextCode(p, p.backfillFrom);
+    } catch (e) {
+      if (!(e instanceof SteamApiError && e.status === 412)) throw e;
+      // Steam no longer accepts the code: drop the backfill rather than retry it forever.
+      d.log(`Backfill for ${p.steamId} stopped: Steam doesn't accept ${p.backfillFrom} any more.`);
+      delete p.backfillFrom;
+      break;
+    }
+    if (!next || next === p.lastCode) {
+      delete p.backfillFrom;
+      d.log(`Backfill for ${p.steamId} has caught up with the newest match.`);
+      break;
+    }
+    if (!d.state.matches[matchIdOf(next)]) found++;
+    addMatch(d.state, next, p.steamId, now());
+    p.backfillFrom = next;
+  }
+  return found;
 }
 
 async function processMatch(m: Match, d: PollDeps, now: () => number): Promise<boolean> {

@@ -3,6 +3,7 @@
 //   login          log the bot account in once (asks for password and Steam Guard) and save a token
 //   add-player     follow a player: SteamID64, match history auth code, one recent share code
 //   remove-player  stop following a player
+//   backfill       also download older matches, walking forward from an older share code
 //   list           show followed players and recent matches
 import fs from "node:fs";
 import readline from "node:readline/promises";
@@ -31,10 +32,12 @@ async function main() {
       return addPlayer(config, args);
     case "remove-player":
       return removePlayer(config, args);
+    case "backfill":
+      return backfill(config, args);
     case "list":
       return list(config);
     default:
-      console.error(`Unknown command "${cmd}". Use run, login, add-player, remove-player or list.`);
+      console.error(`Unknown command "${cmd}". Use run, login, add-player, remove-player, backfill or list.`);
       process.exitCode = 2;
   }
 }
@@ -182,11 +185,42 @@ async function removePlayer(config: Config, args: string[]) {
   console.log(`The bot will stop following ${steamId}. Demos already saved stay where they are.`);
 }
 
+async function backfill(config: Config, args: string[]) {
+  if (!config.apiKey) throw new Error("STEAM_API_KEY isn't set. Put it in match-bot/.env first.");
+  const players = Store.read(stateFile(config)).players;
+  if (players.length === 0) throw new Error("The bot isn't following anyone yet. Add a player with add-player first.");
+  console.log("Give the share code of an older match. The bot downloads it and every match after it");
+  console.log("(Valve deletes demos after a few weeks, so older ones are skipped as expired).\n");
+
+  const shareCode = (args[0] ?? (await ask("Share code to backfill from: "))).trim().replace(/^.*?(CSGO-)/i, "CSGO-");
+  if (!isShareCode(shareCode)) throw new Error("That doesn't look like a share code (CSGO-xxxxx-xxxxx-xxxxx-xxxxx-xxxxx).");
+
+  // Find whose match it is: Steam only accepts a share code from that player's own history.
+  let lastError: Error | null = null;
+  for (const p of players) {
+    try {
+      await nextShareCode(config.apiKey, p.steamId, p.authCode, shareCode);
+    } catch (e) {
+      if (!(e instanceof SteamApiError && e.status === 412)) lastError = e as Error;
+      continue; // 412: not this player's match
+    }
+    postToInbox(config.dataDir, { action: "backfill", steamId: p.steamId, shareCode });
+    console.log(`Steam accepted it (a match of ${p.steamId}). The bot will download that match and every one after it.`);
+    console.log("Follow along with: docker compose logs -f");
+    return;
+  }
+  if (lastError) throw new Error(`Couldn't check that share code with Steam: ${lastError.message}`);
+  throw new Error("Steam doesn't recognise that share code as a match of anyone the bot follows.");
+}
+
 function list(config: Config) {
   const st = Store.read(stateFile(config));
   const queued = readInbox(config.dataDir);
   console.log(`Following ${st.players.length} player${st.players.length === 1 ? "" : "s"}:`);
-  for (const p of st.players) console.log(`  ${p.steamId}  last ${p.lastCode}${p.error ? `  (problem: ${p.error})` : ""}`);
+  for (const p of st.players) {
+    const extra = [p.backfillFrom && `backfilling from ${p.backfillFrom}`, p.error && `problem: ${p.error}`].filter(Boolean).join("; ");
+    console.log(`  ${p.steamId}  last ${p.lastCode}${extra ? `  (${extra})` : ""}`);
+  }
   if (queued.length) console.log(`  (+${queued.length} change${queued.length === 1 ? "" : "s"} waiting for the bot to pick up)`);
   const ms = Object.values(st.matches).sort((a, b) => (b.matchTime ?? b.foundAt) - (a.matchTime ?? a.foundAt));
   console.log(`\n${ms.length} match${ms.length === 1 ? "" : "es"} found${ms.length > 20 ? " (newest 20)" : ""}:`);

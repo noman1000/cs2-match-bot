@@ -12,6 +12,11 @@ export interface Player {
   addedAt: number;
   /** Why the last check failed, shown in `list` and /status until a check succeeds. */
   error?: string;
+  /**
+   * Set by `backfill`: the older share code the bot is walking forward from. Cleared once the
+   * walk catches up with `lastCode`. Separate from `lastCode`, so new matches keep coming meanwhile.
+   */
+  backfillFrom?: string;
 }
 
 export type MatchStatus =
