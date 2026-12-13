@@ -65,7 +65,7 @@ async function run(config: Config) {
     try {
       for (const line of applyInbox(config.dataDir, store.state, Date.now())) log(line);
       if (store.state.players.length === 0) {
-        log("Not following anyone yet. Add a player with the add-player command.");
+        log("Not following anyone yet. Follow a player from the app's Match bot panel, or with the add-player command.");
         return;
       }
       const r = await pollOnce({
@@ -121,7 +121,10 @@ async function run(config: Config) {
   }, 10_000);
   log(`Checking for new matches every ${config.pollMinutes} minutes. Demos go to ${config.demosDir}.`);
 
+  let stopping = false;
   const shutdown = () => {
+    if (stopping) return;
+    stopping = true;
     log("Shutting down.");
     clearInterval(every);
     clearInterval(inboxCheck);
@@ -131,6 +134,12 @@ async function run(config: Config) {
   };
   process.on("SIGTERM", shutdown);
   process.on("SIGINT", shutdown);
+  if (config.exitWithStdin) {
+    // The desktop app keeps our stdin open while it runs; when it closes (or the app dies), stop.
+    process.stdin.on("end", shutdown);
+    process.stdin.on("close", shutdown);
+    process.stdin.resume();
+  }
 }
 
 async function login(config: Config) {

@@ -26,6 +26,11 @@ declare module "globaloffensive" {
   export type { MatchInfo, RoundStats };
 }
 
+declare module "unbzip2-stream" {
+  import type { Transform } from "node:stream";
+  export default function unbzip2(): Transform;
+}
+
 declare module "globaloffensive-sharecode" {
   const sharecode: {
     ShareCode: new (code: string) => { decode(): { matchId: string; outcomeId: string; token: string } };

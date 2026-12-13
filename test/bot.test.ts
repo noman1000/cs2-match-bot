@@ -252,6 +252,8 @@ test("the API needs the token, serves demos from the demos folder only, and neve
     pollMinutes: 10,
     statusPort: 0,
     apiToken: "tok-123",
+    listenHost: "127.0.0.1",
+    exitWithStdin: false,
   };
   fs.mkdirSync(config.demosDir, { recursive: true });
   const demoFile = path.join(config.demosDir, "a.dem");

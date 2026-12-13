@@ -178,7 +178,7 @@ export function startApiServer(config: Config, v: BotView, log: (m: string) => v
     }
   });
   server.on("error", (e) => log(`API unavailable: ${e.message}`));
-  server.listen(config.statusPort, "0.0.0.0", () => log(`API on port ${config.statusPort}${config.apiToken ? "" : " (off: no BOT_TOKEN)"}.`));
+  server.listen(config.statusPort, config.listenHost, () => log(`API on port ${config.statusPort}${config.apiToken ? "" : " (off: no BOT_TOKEN)"}.`));
   return server;
 }
 

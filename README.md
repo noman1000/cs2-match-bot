@@ -39,13 +39,28 @@ never kicks it: it waits until the game closes. So it can run on:
 
 ## Install
 
-### From the Windows app (easiest)
+### Inside the Windows app (easiest, no Docker)
 
-In the CS2 2D Viewer app, open **Match bot** → **Set up the bot on this PC**. It checks for Docker
-Desktop (and can install or start it), asks for the Steam Web API key and where to save demos, then
-builds and starts the bot and connects to it. The bot's files live in the app's data folder
-(`%LOCALAPPDATA%\com.cs2v.viewer\match-bot`). Then log the bot account in and follow players
-right in the panel. When a newer app carries a newer bot, the panel offers **Update bot**.
+The CS2 2D Viewer app carries this bot and Node's runtime, and can run the bot itself: open **Match
+bot** → **Inside this app**, enter the Steam Web API key and where to save demos, then log the bot
+account in and follow players in the panel. It runs while the app is open; turn on **Keep running
+in the system tray** (and optionally **Start with Windows**) in the panel's settings to keep it
+downloading in the background. It listens on 127.0.0.1 only. Its settings, login and match list
+are in `%LOCALAPPDATA%\com.cs2v.viewer\embedded-bot`.
+
+Without the `bzip2` command (Windows), demos are unpacked in JavaScript: about twice as slow
+(~20 s for a 200 MB demo), same result.
+
+### Docker service from the Windows app (always on)
+
+**Match bot** → **Docker service, always on** checks for Docker Desktop (and can install or start
+it), asks for the Steam Web API key and where to save demos, then builds and starts the bot in
+Docker and connects to it. It keeps running with the app closed. Its files live in
+`%LOCALAPPDATA%\com.cs2v.viewer\match-bot`. When a newer app carries a newer bot, the panel
+offers **Update bot**.
+
+Run only one bot per bot account: two bots logged in to the same Steam account keep logging each
+other out.
 
 ### With the install script (Windows, Linux, macOS; servers)
 
