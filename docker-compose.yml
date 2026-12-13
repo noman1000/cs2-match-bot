@@ -1,0 +1,19 @@
+services:
+  match-bot:
+    build: .
+    image: cs2v-match-bot
+    container_name: cs2v-match-bot
+    restart: unless-stopped
+    # Runs as the host user that owns data/ and the demos folder (install.sh fills these in on Linux).
+    user: "${BOT_UID:-1000}:${BOT_GID:-1000}"
+    env_file: .env
+    volumes:
+      # Login token and what the bot has seen.
+      - ./data:/data
+      # Finished demos. Point the CS2 2D Viewer's "Add folder" at this folder.
+      - ${DEMOS_FOLDER:-./demos}:/demos
+    ports:
+      # Status page, only reachable from this computer: http://127.0.0.1:8730/status
+      - "127.0.0.1:${STATUS_PORT:-8730}:8730"
+    environment:
+      STATUS_PORT: "8730"

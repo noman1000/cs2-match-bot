@@ -1,0 +1,27 @@
+{
+  "name": "cs2v-match-bot",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Follows your CS2 matchmaking history with a Steam bot account and downloads each new demo into a folder the CS2 2D Viewer watches.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "start": "node src/main.ts run",
+    "login": "node src/main.ts login",
+    "add-player": "node src/main.ts add-player",
+    "test": "node --test test/",
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "globaloffensive": "^3.3.0",
+    "globaloffensive-sharecode": "^1.1.1",
+    "steam-user": "^5.3.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/steam-user": "^5.1.1",
+    "typescript": "^5.9.3"
+  }
+}

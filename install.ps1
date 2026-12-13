@@ -1,0 +1,90 @@
+# Sets up the CS2 match bot on Windows: checks Docker, writes .env, logs the bot account in,
+# adds your player, and starts the bot. Safe to run again: it keeps what is already set up.
+#
+#   powershell -ExecutionPolicy Bypass -File install.ps1
+
+$ErrorActionPreference = 'Stop'
+Set-Location -LiteralPath $PSScriptRoot
+
+function Ask([string]$question, [string]$default = '') {
+    $suffix = ''
+    if ($default) { $suffix = " [$default]" }
+    $answer = Read-Host "$question$suffix"
+    if ([string]::IsNullOrWhiteSpace($answer)) { return $default }
+    return $answer.Trim()
+}
+
+function Compose {
+    & docker compose @args
+    if ($LASTEXITCODE -ne 0) { throw "docker compose $($args -join ' ') failed." }
+}
+
+Write-Host "`n== CS2 match bot setup ==`n"
+
+# 1. Docker
+if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
+    Write-Host 'Docker is not installed. The bot runs in Docker Desktop.'
+    $yes = Ask 'Install Docker Desktop now with winget? (y/n)' 'y'
+    if ($yes -match '^[yY]') {
+        winget install -e --id Docker.DockerDesktop --accept-package-agreements --accept-source-agreements
+        Write-Host "`nDocker Desktop is installed. Start it (it may ask you to restart Windows first), then run this script again."
+    } else {
+        Write-Host 'Get Docker Desktop from https://www.docker.com/products/docker-desktop/ and run this script again.'
+    }
+    exit 1
+}
+& docker info *> $null
+if ($LASTEXITCODE -ne 0) {
+    Write-Host 'Docker is installed but not running. Start Docker Desktop, wait for it to say it is running, then run this script again.'
+    exit 1
+}
+
+# 2. Settings
+if (Test-Path .env) {
+    Write-Host 'Keeping the existing settings in .env (delete it to start over).'
+} else {
+    Write-Host 'The bot needs a Steam Web API key: https://steamcommunity.com/dev/apikey'
+    Write-Host '(Any Steam account that has spent at least $5 can make one; your main account is fine.)'
+    $key = Ask 'Steam Web API key'
+    if ($key -notmatch '^[0-9A-Fa-f]{32}$') { throw 'That does not look like a Steam Web API key (32 hex characters).' }
+    $defaultFolder = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'CS2 Match Demos'
+    $folder = Ask 'Folder to save demos in' $defaultFolder
+    $minutes = Ask 'Check for new matches every how many minutes' '10'
+    @(
+        "STEAM_API_KEY=$key",
+        "DEMOS_FOLDER=$folder",
+        "POLL_MINUTES=$minutes",
+        'STATUS_PORT=8730'
+    ) | Set-Content -Encoding ascii .env
+    Write-Host 'Saved settings to .env.'
+}
+$demosFolder = ((Get-Content .env | Where-Object { $_ -like 'DEMOS_FOLDER=*' }) -replace '^DEMOS_FOLDER=', '').Trim()
+if (-not $demosFolder) { $demosFolder = '.\demos' }
+New-Item -ItemType Directory -Force -Path data, $demosFolder | Out-Null
+
+# 3. Build
+Write-Host "`nBuilding the bot (the first time takes a minute)..."
+Compose build
+
+# 4. Log the bot account in once
+if (Test-Path data\refresh-token) {
+    Write-Host 'The bot account is already logged in.'
+} else {
+    Write-Host "`nNow log in with the account the bot should use. An alt is best; your main works too"
+    Write-Host '(see README: the bot steps aside while you play, but its saved login token is a full login).'
+    Compose run --rm match-bot login
+}
+
+# 5. Players
+do {
+    $add = Ask "`nAdd a player to follow? (y/n)" 'y'
+    if ($add -match '^[yY]') { Compose run --rm match-bot add-player }
+} while ($add -match '^[yY]')
+
+# 6. Start
+Compose up -d
+$resolved = (Resolve-Path -LiteralPath $demosFolder).Path
+Write-Host "`nThe bot is running and starts again with Docker Desktop."
+Write-Host "New demos are saved to: $resolved"
+Write-Host 'In the CS2 2D Viewer app, click "Add folder" and choose that folder; matches then show up on their own.'
+Write-Host 'Status: http://127.0.0.1:8730/status    Log: docker compose logs -f    Stop: docker compose down'

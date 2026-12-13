@@ -1,0 +1,8 @@
+node_modules
+data
+demos
+test
+.env
+*.dem
+*.dem.bz2
+*.dem.part

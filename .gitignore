@@ -1,0 +1,5 @@
+# Secrets and downloads: never commit these.
+.env
+data/
+demos/
+*.dem.part
