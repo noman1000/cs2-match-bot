@@ -93,6 +93,12 @@ async function run(config: Config) {
       accountInUse: () => bot.accountInUse,
       lastPoll: () => lastPoll,
       checkNow: () => void pass(),
+      account: () => bot.account,
+      tokenIssue: () => (bot.loggedIn || bot.loggingOn ? null : bot.tokenIssue),
+      login: () => bot.login,
+      startLogin: (name, password) => bot.startPasswordLogin(name, password),
+      submitCode: (code) => bot.submitGuardCode(code),
+      cancelLogin: () => bot.cancelLogin(),
     },
     log,
   );

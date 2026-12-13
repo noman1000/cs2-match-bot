@@ -27,7 +27,8 @@ never kicks it: it waits until the game closes. So it can run on:
   The installer offers to install it.
 - **A Steam Web API key** from <https://steamcommunity.com/dev/apikey>. Any account that has spent
   at least $5 on Steam can make one; your main account's key is fine (it only reads match history).
-- **The bot account's** name and password, and its Steam Guard code once (or approve it in the Steam app).
+- **The bot account's** name and password, and a Steam Guard code once (from its email, or from
+  the Steam mobile app's authenticator if it has one).
 - **For each player to follow** (you, and friends if they agree):
   - their SteamID64 (17 digits, `7656…`; [steamid.io](https://steamid.io) finds it from a profile link)
   - their **match history authentication code**, from
@@ -37,6 +38,16 @@ never kicks it: it waits until the game closes. So it can run on:
     share link (looks like `CSGO-xxxxx-xxxxx-xxxxx-xxxxx-xxxxx`)
 
 ## Install
+
+### From the Windows app (easiest)
+
+In the CS2 2D Viewer app, open **Match bot** → **Set up the bot on this PC**. It checks for Docker
+Desktop (and can install or start it), asks for the Steam Web API key and where to save demos, then
+builds and starts the bot and connects to it. The bot's files live in the app's data folder
+(`%LOCALAPPDATA%\com.cs2v.viewer\match-bot`). Then log the bot account in and follow players
+right in the panel. When a newer app carries a newer bot, the panel offers **Update bot**.
+
+### With the install script (Windows, Linux, macOS; servers)
 
 Windows (PowerShell, in this folder):
 
@@ -52,12 +63,14 @@ bash install.sh
 
 The script checks Docker, asks for the API key and where to save demos, builds the image, logs the
 bot account in (password and Steam Guard are asked inside the container; only a login token is
-kept, in `data/refresh-token`), adds players, and starts the bot. It's safe to run again.
+kept, in `data/refresh-token`), adds players, and starts the bot. It's safe to run again. You can
+also skip its login and player steps and do both from the app afterwards.
 
-At the end it prints the bot's **address and token**. In the CS2 2D Viewer app, enter them under
-**Match bot**: the app then lists the matches the bot has found, opens them, and lets you follow
-players and fetch older matches. (Or click **Add folder** and choose the demos folder; new demos
-show up there too.)
+At the end it prints the bot's **address and token**. In the CS2 2D Viewer app, choose **Match
+bot** → **Connect to another computer** and enter them: the app then lists the matches the bot has
+found, opens them, logs the bot account in, follows players and fetches older matches. (Or click
+**Add folder** and choose the demos folder; new demos show up there too.) If the app runs on the
+same PC, it finds a script-installed bot by itself and offers to connect.
 
 ## Everyday use
 
@@ -69,7 +82,7 @@ docker compose run --rm match-bot add-player          # follow another player
 docker compose run --rm match-bot remove-player       # stop following one
 docker compose run --rm match-bot backfill            # also fetch older matches (asks for one share code)
 docker compose exec match-bot node src/main.ts list   # players and recent matches
-docker compose run --rm match-bot login               # log in again (new token is picked up live)
+docker compose run --rm match-bot login               # log in again (or from the app; picked up live)
 docker compose down                                   # stop the bot
 docker compose up -d --build                          # start it again / after updating
 ```

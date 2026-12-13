@@ -9,6 +9,9 @@
 //   DELETE /api/players/:steamId   stop following
 //   POST   /api/backfill           { shareCode }                           fetch older matches
 //   GET    /api/demos/:matchId     the saved .dem file
+//   POST   /api/login              { accountName, password }               log the bot account in
+//   POST   /api/login/code         { code }                                Steam Guard code for that login
+//   POST   /api/login/cancel                                               give up; back to the saved login
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
@@ -18,8 +21,9 @@ import type { State } from "./store.ts";
 import { followPlayer, InputError, startBackfill } from "./actions.ts";
 import { postToInbox } from "./inbox.ts";
 import { readDemoMap } from "./demo-header.ts";
+import type { LoginState } from "./gc.ts";
 
-export const API_VERSION = 1;
+export const API_VERSION = 2;
 
 export interface BotView {
   state: () => State;
@@ -29,6 +33,14 @@ export interface BotView {
   accountInUse: () => boolean;
   lastPoll: () => number | null;
   checkNow: () => void;
+  /** The bot account's SteamID64 while logged in. */
+  account: () => string | null;
+  /** Why the saved login can't be used (so the app should offer to log in), or null. */
+  tokenIssue: () => string | null;
+  login: () => LoginState;
+  startLogin: (accountName: string, password: string) => Promise<LoginState>;
+  submitCode: (code: string) => Promise<LoginState>;
+  cancelLogin: () => void;
 }
 
 export function statusJson(config: Config, v: BotView) {
@@ -37,6 +49,9 @@ export function statusJson(config: Config, v: BotView) {
     version: API_VERSION,
     connected: v.connected(),
     accountInUse: v.accountInUse(),
+    account: v.account(),
+    tokenIssue: v.tokenIssue(),
+    login: v.login(),
     lastPoll: v.lastPoll(),
     pollMinutes: config.pollMinutes,
     players: st.players.map((p) => ({
@@ -126,6 +141,32 @@ export function startApiServer(config: Config, v: BotView, log: (m: string) => v
         const steamId = await startBackfill(config, v.state().players, str(b.shareCode));
         v.checkNow();
         return send(res, 200, { ok: true, steamId });
+      }
+      if (route === "POST /api/login") {
+        const b = await readJson(req);
+        const accountName = str(b.accountName).trim();
+        const password = str(b.password);
+        if (!accountName || !password) throw new InputError("Enter the bot account's name and password.");
+        const login = await v.startLogin(accountName, password);
+        if (login.step === "idle") v.checkNow();
+        return send(res, 200, { login, account: v.account() });
+      }
+      if (route === "POST /api/login/code") {
+        const b = await readJson(req);
+        const code = str(b.code).trim().toUpperCase();
+        if (!/^[A-Z0-9]{5}$/.test(code)) throw new InputError("Steam Guard codes are 5 letters or digits.");
+        let login: LoginState;
+        try {
+          login = await v.submitCode(code);
+        } catch (e) {
+          throw new InputError((e as Error).message);
+        }
+        if (login.step === "idle") v.checkNow();
+        return send(res, 200, { login, account: v.account() });
+      }
+      if (route === "POST /api/login/cancel") {
+        v.cancelLogin();
+        return send(res, 200, { login: v.login() });
       }
       const demo = /^GET \/api\/demos\/(\d+)$/.exec(route);
       if (demo) return sendDemo(res, config, v.state(), demo[1]!);

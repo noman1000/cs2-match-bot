@@ -30,6 +30,14 @@ const RELOGIN_MS = 5 * 60_000;
 
 type Log = (msg: string) => void;
 
+/** Where a password login started from the app stands. */
+export type LoginState =
+  | { step: "idle" }
+  | { step: "working" }
+  /** Steam wants a Steam Guard code: from email (emailDomain set) or from the Steam mobile app. */
+  | { step: "code"; emailDomain: string | null; wrong: boolean }
+  | { step: "error"; message: string };
+
 export class SteamBot implements GameCoordinator {
   client: SteamUser;
   gc: GlobalOffensive;
@@ -46,6 +54,15 @@ export class SteamBot implements GameCoordinator {
   /** Requests queued or running; the bot only "plays" CS2 while this is above zero (plus IDLE_MS). */
   busy = 0;
   idleTimer: NodeJS.Timeout | null = null;
+  /** Why the bot can't log in with its saved token (none, damaged, rejected), or null. */
+  tokenIssue: string | null = null;
+  /** The password login started from the app, if any. */
+  login: LoginState = { step: "idle" };
+  private manualLogin = false;
+  private guardCallback: ((code: string) => void) | null = null;
+  private loginWaiters: (() => void)[] = [];
+  /** Gives up on a login left waiting for a Steam Guard code. */
+  private codeTimer: NodeJS.Timeout | null = null;
 
   constructor(tokenFile: string, log: Log) {
     this.tokenFile = tokenFile;
@@ -56,7 +73,17 @@ export class SteamBot implements GameCoordinator {
     this.client.on("loggedOn", () => {
       this.loggedIn = true;
       this.loggingOn = false;
+      this.tokenIssue = null;
       this.log(`Logged in to Steam as ${this.client.steamID?.getSteamID64()}.`);
+      if (this.manualLogin) {
+        this.manualLogin = false;
+        this.login = { step: "idle" };
+        // CS2 is free, but the account needs the license before the Game Coordinator answers.
+        this.client.requestFreeLicense([CS2], (err) => {
+          if (err) this.log(`Couldn't add the free CS2 license (${err.message}); add CS2 to the bot's library on Steam.`);
+        });
+        this.wakeLogin();
+      }
       // Stays invisible, and only "plays" CS2 for the seconds it takes to fetch demo links (see
       // requestGame). That way it also works on an account someone plays on, even your main.
       this.client.setPersona(SteamUser.EPersonaState.Offline);
@@ -66,7 +93,21 @@ export class SteamBot implements GameCoordinator {
     });
     this.client.on("refreshToken", (token: string) => {
       fs.writeFileSync(this.tokenFile, token, { mode: 0o600 });
-      this.log("Saved a renewed Steam login token.");
+      this.tokenMtime = fs.statSync(this.tokenFile).mtimeMs;
+      this.log("Saved a Steam login token.");
+    });
+    // With a listener here steam-user never prompts on stdin; the app supplies the code instead.
+    this.client.on("steamGuard", (domain: string | null, callback: (code: string) => void, lastCodeWrong: boolean) => {
+      this.guardCallback = callback;
+      this.login = { step: "code", emailDomain: domain ?? null, wrong: Boolean(lastCodeWrong) };
+      if (this.codeTimer) clearTimeout(this.codeTimer);
+      this.codeTimer = setTimeout(() => {
+        if (this.login.step === "code") {
+          this.log("Nobody entered the Steam Guard code; going back to the saved login.");
+          this.cancelLogin();
+        }
+      }, 10 * 60_000);
+      this.wakeLogin();
     });
     this.client.on("disconnected", (_eresult: number, msg?: string) => {
       this.loggedIn = false;
@@ -75,10 +116,20 @@ export class SteamBot implements GameCoordinator {
     this.client.on("error", (err: Error & { eresult?: number }) => {
       this.loggedIn = false;
       this.loggingOn = false;
+      if (this.manualLogin) {
+        this.manualLogin = false;
+        this.guardCallback = null;
+        this.login = { step: "error", message: loginErrorText(err) };
+        this.log(`Login failed: ${this.login.message}`);
+        this.wakeLogin();
+        this.resumeSavedLogin();
+        return;
+      }
       if (err.eresult === SteamUser.EResult.LoggedInElsewhere) {
         this.log("The bot account was logged in somewhere else, so Steam logged the bot out. Trying again in 5 minutes (it never kicks a player).");
       } else if (err.eresult === SteamUser.EResult.InvalidPassword || err.eresult === SteamUser.EResult.AccessDenied) {
-        this.log("Steam rejected the saved login token. Run the login step again (see README); the bot picks up the new token on its own.");
+        this.tokenIssue = "Steam rejected the saved login.";
+        this.log("Steam rejected the saved login token. Log in again from the app or with the login command; the bot picks it up on its own.");
         return;
       } else {
         this.log(`Steam error: ${err.message}. Trying again in 5 minutes.`);
@@ -96,11 +147,15 @@ export class SteamBot implements GameCoordinator {
       this.tokenMtime = fs.statSync(this.tokenFile).mtimeMs;
       token = fs.readFileSync(this.tokenFile, "utf8").trim();
     } catch {
-      throw new Error("The bot isn't logged in yet. Run the login step (see README).");
+      this.tokenIssue = "The bot account isn't logged in yet.";
+      throw new Error("The bot isn't logged in yet. Log in from the app's Match bot panel, or with the login command.");
     }
     // steam-user throws outside any callback on a malformed token, which would crash the bot.
     const problem = tokenProblem(token);
-    if (problem) throw new Error(`${problem} Run the login step again (see README).`);
+    if (problem) {
+      this.tokenIssue = problem;
+      throw new Error(`${problem} Log in again from the app's Match bot panel, or with the login command.`);
+    }
     this.loggingOn = true;
     this.client.logOn({ refreshToken: token, machineName: "cs2v-match-bot" });
   }
@@ -126,6 +181,97 @@ export class SteamBot implements GameCoordinator {
   stop() {
     if (this.reloginTimer) clearTimeout(this.reloginTimer);
     this.client.logOff();
+  }
+
+  /**
+   * Starts a password login (from the app). Resolves when Steam answers: logged in, wants a
+   * Steam Guard code, or refused. The password only goes to Steam; the bot keeps the login token.
+   */
+  async startPasswordLogin(accountName: string, password: string): Promise<LoginState> {
+    if (this.login.step === "working") return this.login;
+    if (this.reloginTimer) {
+      clearTimeout(this.reloginTimer);
+      this.reloginTimer = null;
+    }
+    if (this.loggedIn || this.loggingOn || this.client.steamID) {
+      const gone = new Promise<void>((resolve) => {
+        const t = setTimeout(resolve, 10_000);
+        this.client.once("disconnected", () => (clearTimeout(t), resolve()));
+      });
+      this.client.logOff();
+      await gone;
+      this.loggedIn = false;
+      this.loggingOn = false;
+    }
+    this.manualLogin = true;
+    this.guardCallback = null;
+    this.login = { step: "working" };
+    this.loggingOn = true;
+    try {
+      this.client.logOn({ accountName, password, machineName: "cs2v-match-bot" });
+    } catch (e) {
+      this.manualLogin = false;
+      this.loggingOn = false;
+      this.login = { step: "error", message: (e as Error).message };
+      return this.login;
+    }
+    await this.nextLoginChange(45_000);
+    return this.login;
+  }
+
+  /** Sends the Steam Guard code Steam asked for. */
+  async submitGuardCode(code: string): Promise<LoginState> {
+    const cb = this.guardCallback;
+    if (!cb || this.login.step !== "code") throw new Error("Steam isn't waiting for a code. Start the login again.");
+    this.guardCallback = null;
+    this.login = { step: "working" };
+    cb(code);
+    await this.nextLoginChange(45_000);
+    return this.login;
+  }
+
+  /** Abandons a password login (e.g. at the Steam Guard code step) and goes back to the saved login. */
+  cancelLogin() {
+    if (this.codeTimer) clearTimeout(this.codeTimer);
+    this.codeTimer = null;
+    const wasManual = this.manualLogin;
+    this.manualLogin = false;
+    this.guardCallback = null;
+    this.login = { step: "idle" };
+    this.wakeLogin();
+    if (wasManual) {
+      this.loggingOn = false;
+      if (this.client.steamID) this.client.logOff();
+      this.resumeSavedLogin();
+    }
+  }
+
+  /** After a password login fails or is cancelled, log back in with the saved token, if there is one. */
+  private resumeSavedLogin() {
+    setTimeout(() => {
+      if (this.loggedIn || this.loggingOn || this.manualLogin) return;
+      try {
+        this.start();
+      } catch {
+        /* no usable saved login: tokenIssue says so, and the app offers to log in */
+      }
+    }, 1000);
+  }
+
+  private nextLoginChange(ms: number): Promise<void> {
+    return new Promise((resolve) => {
+      const t = setTimeout(resolve, ms);
+      this.loginWaiters.push(() => (clearTimeout(t), resolve()));
+    });
+  }
+
+  private wakeLogin() {
+    for (const w of this.loginWaiters.splice(0)) w();
+  }
+
+  /** The bot account's SteamID64 while logged in. */
+  get account(): string | null {
+    return this.loggedIn ? (this.client.steamID?.getSteamID64() ?? null) : null;
   }
 
   /** Logged in to Steam. (The Game Coordinator is only connected while fetching links.) */
@@ -222,6 +368,22 @@ export class SteamBot implements GameCoordinator {
       this.gc.requestGame(details);
     });
     return gameInfoFrom(matches, details.matchId);
+  }
+}
+
+/** Plain words for a failed password login. */
+export function loginErrorText(err: Error & { eresult?: number }): string {
+  switch (err.eresult) {
+    case SteamUser.EResult.InvalidPassword:
+      return "Wrong account name or password.";
+    case SteamUser.EResult.RateLimitExceeded:
+    case SteamUser.EResult.AccountLoginDeniedThrottle:
+      return "Steam is limiting login attempts from here. Wait a while (up to an hour) and try again.";
+    case SteamUser.EResult.InvalidLoginAuthCode:
+    case SteamUser.EResult.TwoFactorCodeMismatch:
+      return "Steam didn't accept that code.";
+    default:
+      return `Steam refused the login (${err.message}).`;
   }
 }
 

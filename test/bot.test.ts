@@ -203,6 +203,22 @@ test("the inbox adds and removes players without touching state.json directly", 
   assert.deepEqual(Store.read(path.join(dir, "state.json")).players.length, 1);
 });
 
+function fakeView(state: State): BotView {
+  return {
+    state: () => state,
+    connected: () => true,
+    accountInUse: () => false,
+    lastPoll: () => null,
+    checkNow: () => {},
+    account: () => null,
+    tokenIssue: () => null,
+    login: () => ({ step: "idle" }),
+    startLogin: async () => ({ step: "idle" }),
+    submitCode: async () => ({ step: "idle" }),
+    cancelLogin: () => {},
+  };
+}
+
 /** A demo header like CS2 writes: "PBDEMS2\0", 8 bytes, then a CDemoFileHeader frame with map_name. */
 function demoHeader(map: string): Buffer {
   const msg = Buffer.concat([Buffer.from([0x0a, 7]), Buffer.from("PBDEMS2"), Buffer.from([0x2a, map.length]), Buffer.from(map)]);
@@ -251,7 +267,14 @@ test("the API needs the token, serves demos from the demos folder only, and neve
   fs.writeFileSync(outside.file, "x");
 
   let checks = 0;
-  const view: BotView = { state: () => state, connected: () => true, accountInUse: () => false, lastPoll: () => 5, checkNow: () => checks++ };
+  const logins: string[] = [];
+  const view: BotView = {
+    ...fakeView(state),
+    lastPoll: () => 5,
+    checkNow: () => checks++,
+    startLogin: async (name) => (logins.push(name), { step: "code", emailDomain: "example.com", wrong: false }),
+    submitCode: async () => ({ step: "idle" }),
+  };
   const server = startApiServer(config, view, () => {});
   await new Promise<void>((r) => server.once("listening", r));
   const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
@@ -284,9 +307,18 @@ test("the API needs the token, serves demos from the demos folder only, and neve
     assert.equal(bad.status, 400);
     assert.match((await bad.json()).error, /share code/);
 
+    const noPw = await fetch(`${base}/api/login`, { method: "POST", headers: auth, body: JSON.stringify({ accountName: "bot" }) });
+    assert.equal(noPw.status, 400);
+    const login = await fetch(`${base}/api/login`, { method: "POST", headers: auth, body: JSON.stringify({ accountName: "bot", password: "pw" }) });
+    assert.deepEqual((await login.json()).login, { step: "code", emailDomain: "example.com", wrong: false });
+    assert.deepEqual(logins, ["bot"]);
+    assert.equal((await fetch(`${base}/api/login/code`, { method: "POST", headers: auth, body: JSON.stringify({ code: "12" }) })).status, 400);
+    const code = await fetch(`${base}/api/login/code`, { method: "POST", headers: auth, body: JSON.stringify({ code: "ab3cd" }) });
+    assert.equal((await code.json()).login.step, "idle");
+
     assert.equal((await fetch(`${base}/api/check`, { method: "POST", headers: auth })).status, 202);
     assert.equal((await fetch(`${base}/api/players/76561198000000001`, { method: "DELETE", headers: auth })).status, 200);
-    assert.equal(checks, 2);
+    assert.equal(checks, 3); // check, login finished, remove
     assert.equal(fs.readdirSync(path.join(config.dataDir, "inbox")).length, 1); // removal queued for the bot
   } finally {
     server.close();
@@ -297,7 +329,7 @@ test("statusJson works without a saved file", () => {
   const state: State = { players: [], matches: {} };
   addMatch(state, CODE, "p", 0);
   const cfg = { pollMinutes: 10 } as Config;
-  const st = statusJson(cfg, { state: () => state, connected: () => false, accountInUse: () => true, lastPoll: () => null, checkNow: () => {} });
+  const st = statusJson(cfg, { ...fakeView(state), connected: () => false, accountInUse: () => true });
   assert.equal(st.accountInUse, true);
   assert.equal(st.matches[0]!.size, null);
 });
