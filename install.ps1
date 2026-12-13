@@ -3,7 +3,9 @@
 #
 #   powershell -ExecutionPolicy Bypass -File install.ps1
 
-$ErrorActionPreference = 'Stop'
+# Not 'Stop': Windows PowerShell 5.1 turns anything docker prints to stderr (including normal
+# progress output) into an error. Failures are caught through $LASTEXITCODE and `throw` instead.
+$ErrorActionPreference = 'Continue'
 Set-Location -LiteralPath $PSScriptRoot
 
 function Ask([string]$question, [string]$default = '') {
@@ -33,9 +35,10 @@ if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
     }
     exit 1
 }
-& docker info *> $null
+docker info 2>&1 | Out-Null
 if ($LASTEXITCODE -ne 0) {
-    Write-Host 'Docker is installed but not running. Start Docker Desktop, wait for it to say it is running, then run this script again.'
+    Write-Host 'Docker is installed but not running. Start Docker Desktop from the Start menu, wait until it says'
+    Write-Host '"Engine running" (the first start can take a few minutes), then run this script again.'
     exit 1
 }
 
