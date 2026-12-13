@@ -24,5 +24,9 @@
     "@types/node": "^26.6.12",
     "@types/steam-user": "^5.1.1",
     "typescript": "^5.9.3"
+  },
+  "overrides": {
+    "steam-appticket": "^2.0.1",
+    "adm-zip": "^0.6.1"
   }
 }
