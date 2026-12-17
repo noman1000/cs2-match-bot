@@ -6,7 +6,7 @@ import path from "node:path";
 import http from "node:http";
 import { execFileSync } from "node:child_process";
 import { decodeShareCode, isAuthCode, isShareCode, nextShareCode, SteamApiError } from "../src/steam-api.ts";
-import { addMatch, MAX_ATTEMPTS, pollOnce, type PollDeps } from "../src/poll.ts";
+import { addMatch, MAX_ATTEMPTS, pollOnce, RECENT_MS, type PollDeps } from "../src/poll.ts";
 import { gameInfoFrom, GcUnavailableError, tokenProblem, type GameCoordinator } from "../src/gc.ts";
 import { demoBaseName, downloadDemo, DemoGoneError } from "../src/download.ts";
 import { applyInbox, postToInbox } from "../src/inbox.ts";
@@ -152,9 +152,10 @@ test("a match with no demo yet is retried later, then given up on", async () => 
   assert.equal(m.attempts, MAX_ATTEMPTS);
 });
 
-test("expired demos stop at once; a player's Steam error is recorded and cleared", async () => {
+test("expired demos of old matches stop at once; a player's Steam error is recorded and cleared", async () => {
   const state: State = { players: [player()], matches: {} };
   addMatch(state, CODE, "p", 0);
+  state.matches[CODE_ID]!.foundAt = -RECENT_MS;
   let fail = true;
   const deps: PollDeps = {
     state,
@@ -454,4 +455,52 @@ test("a backfill Steam stops accepting is dropped instead of retried forever", a
   });
   assert.equal(state.players[0]!.backfillFrom, undefined);
   assert.equal(state.players[0]!.error, undefined);
+});
+
+test("a recent match whose demo isn't on Valve's server yet is retried, and old give-ups are revived", async () => {
+  const state: State = { players: [], matches: {} };
+  addMatch(state, CODE, "p", 0);
+  let t = 0;
+  let gcAsks = 0;
+  let gone = true;
+  const deps: PollDeps = {
+    state,
+    save: () => {},
+    nextCode: async () => null,
+    gc: {
+      requestGame: async () => {
+        gcAsks++;
+        return { matchId: CODE_ID, matchTime: 0, demoUrl: "http://replay1.valve.net/730/x.dem.bz2" };
+      },
+    },
+    download: async () => {
+      if (gone) throw new DemoGoneError("gone");
+      return "x.dem";
+    },
+    log: () => {},
+    now: () => t,
+  };
+  await pollOnce(deps);
+  const m = state.matches[CODE_ID]!;
+  assert.equal(m.status, "pending");
+  assert.equal(m.demoUrl, undefined);
+  assert.ok(m.nextTryAt! > 0);
+
+  // As an earlier version left it: given up after one try.
+  m.status = "expired";
+  delete m.nextTryAt;
+  gone = false;
+  t = 60_000;
+  await pollOnce(deps);
+  assert.equal(m.status, "downloaded");
+  assert.equal(gcAsks, 2);
+
+  // Still not there after every try: expired, and not revived again.
+  const m2 = { ...m, status: "pending" as const, attempts: MAX_ATTEMPTS - 1, demoUrl: undefined, file: undefined };
+  state.matches[CODE_ID] = m2;
+  gone = true;
+  await pollOnce(deps);
+  assert.equal(state.matches[CODE_ID]!.status, "expired");
+  await pollOnce(deps);
+  assert.equal(state.matches[CODE_ID]!.status, "expired");
 });

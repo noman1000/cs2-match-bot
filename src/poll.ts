@@ -6,6 +6,11 @@ import { DemoGoneError, demoBaseName } from "./download.ts";
 
 /** Give up on a match after this many tries (with the retry delays below, about a day). */
 export const MAX_ATTEMPTS = 8;
+/**
+ * Valve keeps demos for a few weeks, so a "not found" for a match younger than this means the demo
+ * isn't on the replay server yet (it can take a while after the match), not that it's gone.
+ */
+export const RECENT_MS = 7 * 24 * 60 * 60_000;
 /** New share codes taken per player per pass, so a long backlog can't hog the bot. */
 const MAX_NEW_PER_PASS = 30;
 
@@ -60,6 +65,14 @@ export async function pollOnce(d: PollDeps): Promise<{ found: number; saved: num
       if (e instanceof SteamApiError && e.status === 429) break;
     }
     d.save();
+  }
+
+  // Earlier versions gave up on a recent match at its first "not found"; try those again.
+  for (const m of Object.values(d.state.matches)) {
+    if (m.status === "expired" && m.attempts < MAX_ATTEMPTS && isRecent(m, now())) {
+      m.status = "pending";
+      delete m.nextTryAt;
+    }
   }
 
   const pending = Object.values(d.state.matches)
@@ -132,6 +145,12 @@ async function processMatch(m: Match, d: PollDeps, now: () => number): Promise<b
       m.attempts--;
       throw e;
     }
+    if (e instanceof DemoGoneError && isRecent(m, now())) {
+      // Ask the Game Coordinator for the link again next time too, in case it changes.
+      delete m.demoUrl;
+      d.log(`Match ${m.matchId}: Valve's demo server doesn't have this demo yet; trying again later.`);
+      return retryOrGiveUp(m, now, "expired", "Valve's demo server didn't have this demo.");
+    }
     if (e instanceof DemoGoneError) {
       m.status = "expired";
       m.error = e.message;
@@ -143,7 +162,11 @@ async function processMatch(m: Match, d: PollDeps, now: () => number): Promise<b
   }
 }
 
-function retryOrGiveUp(m: Match, now: () => number, finalStatus: "no-demo" | "failed", error: string): false {
+function isRecent(m: Match, now: number): boolean {
+  return now - (m.matchTime ?? m.foundAt) < RECENT_MS;
+}
+
+function retryOrGiveUp(m: Match, now: () => number, finalStatus: "no-demo" | "failed" | "expired", error: string): false {
   m.error = error;
   if (m.attempts >= MAX_ATTEMPTS) {
     m.status = finalStatus;
