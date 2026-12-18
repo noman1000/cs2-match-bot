@@ -27,6 +27,12 @@ const GC_TIMEOUT_MS = 30_000;
 /** Stop "playing" CS2 this long after the last request, so the account is free again. */
 const IDLE_MS = 60_000;
 const RELOGIN_MS = 5 * 60_000;
+/**
+ * steam-user reconnects by itself after most disconnects, but if it gives up or a connection
+ * attempt hangs, nothing tells us. After this long without a login, start over with a new client.
+ */
+export const OFFLINE_RESET_MS = 15 * 60_000;
+const WATCHDOG_MS = 60_000;
 
 type Log = (msg: string) => void;
 
@@ -63,16 +69,33 @@ export class SteamBot implements GameCoordinator {
   private loginWaiters: (() => void)[] = [];
   /** Gives up on a login left waiting for a Steam Guard code. */
   private codeTimer: NodeJS.Timeout | null = null;
+  /** Since when the bot has been trying to log in (or been logged out); null while logged in. */
+  offlineSince: number | null = null;
+  private watchdog: NodeJS.Timeout;
 
   constructor(tokenFile: string, log: Log) {
     this.tokenFile = tokenFile;
     this.log = log;
-    this.client = new SteamUser({ renewRefreshTokens: true, autoRelogin: true });
-    this.gc = new GlobalOffensive(this.client);
+    [this.client, this.gc] = this.newClient();
+    this.watchdog = setInterval(() => this.checkConnection(), WATCHDOG_MS);
+    this.watchdog.unref();
+  }
 
-    this.client.on("loggedOn", () => {
+  /** A Steam client and Game Coordinator handler, wired to this bot. */
+  private newClient(): [SteamUser, GlobalOffensive] {
+    const client = new SteamUser({ renewRefreshTokens: true, autoRelogin: true });
+    const gc = new GlobalOffensive(client);
+    // Events from a client we've replaced (see checkConnection) are ignored.
+    this.wire(client, gc, () => client === this.client);
+    return [client, gc];
+  }
+
+  private wire(client: SteamUser, gc: GlobalOffensive, live: () => boolean) {
+    client.on("loggedOn", () => {
+      if (!live()) return;
       this.loggedIn = true;
       this.loggingOn = false;
+      this.offlineSince = null;
       this.tokenIssue = null;
       this.log(`Logged in to Steam as ${this.client.steamID?.getSteamID64()}.`);
       if (this.manualLogin) {
@@ -88,16 +111,19 @@ export class SteamBot implements GameCoordinator {
       // requestGame). That way it also works on an account someone plays on, even your main.
       this.client.setPersona(SteamUser.EPersonaState.Offline);
     });
-    this.client.on("playingState", (blocked: boolean) => {
+    client.on("playingState", (blocked: boolean) => {
+      if (!live()) return;
       if (blocked) this.log("Someone is playing a game on this account; the bot fetches demo links once they stop.");
     });
-    this.client.on("refreshToken", (token: string) => {
+    client.on("refreshToken", (token: string) => {
+      if (!live()) return;
       fs.writeFileSync(this.tokenFile, token, { mode: 0o600 });
       this.tokenMtime = fs.statSync(this.tokenFile).mtimeMs;
       this.log("Saved a Steam login token.");
     });
     // With a listener here steam-user never prompts on stdin; the app supplies the code instead.
-    this.client.on("steamGuard", (domain: string | null, callback: (code: string) => void, lastCodeWrong: boolean) => {
+    client.on("steamGuard", (domain: string | null, callback: (code: string) => void, lastCodeWrong: boolean) => {
+      if (!live()) return;
       this.guardCallback = callback;
       this.login = { step: "code", emailDomain: domain ?? null, wrong: Boolean(lastCodeWrong) };
       if (this.codeTimer) clearTimeout(this.codeTimer);
@@ -109,13 +135,17 @@ export class SteamBot implements GameCoordinator {
       }, 10 * 60_000);
       this.wakeLogin();
     });
-    this.client.on("disconnected", (_eresult: number, msg?: string) => {
+    client.on("disconnected", (_eresult: number, msg?: string) => {
+      if (!live()) return;
       this.loggedIn = false;
+      this.offlineSince ??= Date.now();
       this.log(`Disconnected from Steam (${msg ?? "no reason given"}); steam-user reconnects on its own.`);
     });
-    this.client.on("error", (err: Error & { eresult?: number }) => {
+    client.on("error", (err: Error & { eresult?: number }) => {
+      if (!live()) return;
       this.loggedIn = false;
       this.loggingOn = false;
+      this.offlineSince ??= Date.now();
       if (this.manualLogin) {
         this.manualLogin = false;
         this.guardCallback = null;
@@ -136,8 +166,8 @@ export class SteamBot implements GameCoordinator {
       }
       this.scheduleRelogin();
     });
-    this.gc.on("connectedToGC", () => this.log("Connected to the CS2 Game Coordinator."));
-    this.gc.on("disconnectedFromGC", () => this.log("Lost the CS2 Game Coordinator; it reconnects on its own."));
+    gc.on("connectedToGC", () => live() && this.log("Connected to the CS2 Game Coordinator."));
+    gc.on("disconnectedFromGC", () => live() && this.log("Lost the CS2 Game Coordinator; it reconnects on its own."));
   }
 
   /** Logs on with the saved token. Throws, with what to do, when there's no usable token. */
@@ -157,7 +187,51 @@ export class SteamBot implements GameCoordinator {
       throw new Error(`${problem} Log in again from the app's Match bot panel, or with the login command.`);
     }
     this.loggingOn = true;
+    this.offlineSince ??= Date.now();
     this.client.logOn({ refreshToken: token, machineName: "cs2v-match-bot" });
+  }
+
+  /**
+   * The watchdog (every minute): if the bot has been unable to log in for OFFLINE_RESET_MS while
+   * it should be logged in, throw the Steam client away and log in again with the saved token.
+   * Not while a login from the app is in progress, or when the saved token needs the user.
+   */
+  checkConnection(now = Date.now()) {
+    if (this.loggedIn || this.offlineSince === null || now - this.offlineSince < OFFLINE_RESET_MS) return;
+    if (this.manualLogin || this.login.step === "code" || this.login.step === "working") return;
+    if (this.tokenIssue) return; // waiting for the user to log in again; nothing to retry
+    const minutes = Math.round((now - this.offlineSince) / 60_000);
+    this.log(`Still not logged in to Steam after ${minutes} minutes; starting over with the saved login.`);
+    this.offlineSince = now; // try again in another OFFLINE_RESET_MS if this doesn't work either
+    this.resetClient();
+    try {
+      this.start();
+    } catch (e) {
+      this.log((e as Error).message);
+    }
+  }
+
+  /** Replaces the Steam client with a fresh one; the old one is logged off and ignored. */
+  private resetClient() {
+    const old = this.client;
+    if (this.reloginTimer) {
+      clearTimeout(this.reloginTimer);
+      this.reloginTimer = null;
+    }
+    if (this.idleTimer) {
+      clearTimeout(this.idleTimer);
+      this.idleTimer = null;
+    }
+    this.loggedIn = false;
+    this.loggingOn = false;
+    [this.client, this.gc] = this.newClient();
+    try {
+      old.logOff();
+    } catch {
+      /* it may be half-connected; it's ignored from now on either way */
+    }
+    old.removeAllListeners();
+    old.on("error", () => {}); // a late error from the old client must not crash the bot
   }
 
   /** Logs on again if the bot is logged out and `login` has saved a new token since the last try. */
@@ -179,6 +253,7 @@ export class SteamBot implements GameCoordinator {
   }
 
   stop() {
+    clearInterval(this.watchdog);
     if (this.reloginTimer) clearTimeout(this.reloginTimer);
     this.client.logOff();
   }
