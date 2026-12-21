@@ -2,6 +2,7 @@
   "name": "cs2-match-bot",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
   "description": "Follows your CS2 matchmaking history with a Steam bot account and downloads each new demo, for Postplant or any app that reads a demos folder.",
   "type": "module",
   "engines": {

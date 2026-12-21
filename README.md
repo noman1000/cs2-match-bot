@@ -165,3 +165,7 @@ DATA_DIR=./data DEMOS_DIR=./demos STEAM_API_KEY=… node src/main.ts run
 | `src/actions.ts` | Following a player and starting a backfill, shared by commands and API |
 | `src/demo-header.ts` | Reads the map name from a saved demo |
 | `src/main.ts` | Commands: `run`, `login`, `add-player`, `remove-player`, `backfill`, `list` |
+
+## License
+
+MIT, see [LICENSE](LICENSE).
