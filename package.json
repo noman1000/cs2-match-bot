@@ -12,7 +12,7 @@
     "start": "node src/main.ts run",
     "login": "node src/main.ts login",
     "add-player": "node src/main.ts add-player",
-    "test": "node --test test/",
+    "test": "node --test \"test/*.test.ts\"",
     "typecheck": "tsc -p ."
   },
   "dependencies": {
