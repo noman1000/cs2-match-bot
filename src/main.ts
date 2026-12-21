@@ -157,7 +157,7 @@ async function login(config: Config) {
   });
   // With no steamGuard listener, steam-user asks for the Steam Guard code on this terminal itself
   // (or waits for you to approve the login in the Steam mobile app).
-  client.logOn({ accountName, password, machineName: "cs2v-match-bot" });
+  client.logOn({ accountName, password, machineName: "cs2-match-bot" });
   await loggedOn;
   fs.writeFileSync(tokenFile(config), await token, { mode: 0o600 });
   console.log(`\nLogged in as ${client.steamID?.getSteamID64()}. Saved the login token.`);

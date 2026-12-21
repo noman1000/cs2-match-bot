@@ -8,7 +8,7 @@ import path from "node:path";
 import { OFFLINE_RESET_MS, SteamBot } from "../src/gc.ts";
 
 function makeBot() {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cs2v-watchdog-"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "match-bot-watchdog-"));
   const logs: string[] = [];
   const bot = new SteamBot(path.join(dir, "refresh-token"), (l) => logs.push(l));
   let starts = 0;

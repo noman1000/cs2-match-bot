@@ -71,7 +71,7 @@ if (-not (Select-String -Path .env -Pattern '^BOT_TOKEN=.+' -Quiet)) {
     $token = -join ($bytes | ForEach-Object { $_.ToString('x2') })
     $lines = @(Get-Content .env | Where-Object { $_ -notmatch '^BOT_TOKEN=' }) + "BOT_TOKEN=$token"
     $lines | Set-Content -Encoding ascii .env
-    Write-Host 'Made a bot token for the viewer app.'
+    Write-Host 'Made a bot token for Postplant.'
 }
 $demosFolder = ((Get-Content .env | Where-Object { $_ -like 'DEMOS_FOLDER=*' }) -replace '^DEMOS_FOLDER=', '').Trim()
 if (-not $demosFolder) { $demosFolder = '.\demos' }
@@ -104,7 +104,7 @@ $port = & $envValue 'STATUS_PORT'
 if (-not $port) { $port = '8730' }
 Write-Host "`nThe bot is running, and starts again whenever Docker Desktop starts."
 Write-Host "New demos are saved to: $resolved"
-Write-Host "`nTo connect the CS2 2D Viewer app, open Match bot and enter:"
+Write-Host "`nTo connect Postplant, open Settings -> Match bot -> Connect to a bot and enter:"
 Write-Host "  Address: http://127.0.0.1:$port"
 Write-Host "  Token:   $(& $envValue 'BOT_TOKEN')"
 Write-Host "`nLog: docker compose logs -f    Stop: docker compose down"

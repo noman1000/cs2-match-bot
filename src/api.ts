@@ -1,4 +1,4 @@
-// The bot's HTTP API, used by the CS2 2D Viewer app's "Match bot" section.
+// The bot's HTTP API, used by Postplant's match bot settings.
 // Every route but /health needs `Authorization: Bearer <BOT_TOKEN>`. Auth codes and the Steam API
 // key never appear in any answer.
 //

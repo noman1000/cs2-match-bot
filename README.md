@@ -1,7 +1,8 @@
 # CS2 match bot
 
-Downloads your CS2 matchmaking demos (Premier and competitive) as soon as Valve has them,
-into a folder the CS2 2D Viewer watches. You run it yourself, in Docker, with a Steam bot account.
+Downloads your CS2 matchmaking demos (Premier and competitive) as soon as Valve has them, with a
+Steam bot account you run yourself. [Postplant](https://github.com/TimHyatt707/Postplant) can run
+this bot inside the app, or connect to one running in Docker on a server or PC.
 
 ## Why it needs a bot account
 
@@ -39,25 +40,20 @@ never kicks it: it waits until the game closes. So it can run on:
 
 ## Install
 
-### Inside the Windows app (easiest, no Docker)
+### Inside Postplant (Windows, no Docker)
 
-The CS2 2D Viewer app carries this bot and Node's runtime, and can run the bot itself: open **Match
-bot** → **Inside this app**, enter the Steam Web API key and where to save demos, then log the bot
-account in and follow players in the panel. It runs while the app is open; turn on **Keep running
-in the system tray** (and optionally **Start with Windows**) in the panel's settings to keep it
-downloading in the background. It listens on 127.0.0.1 only. Its settings, login and match list
-are in `%LOCALAPPDATA%\com.cs2v.viewer\embedded-bot`.
+Postplant carries this bot and Node's runtime and can run the bot itself: open **Settings → Match
+bot → Run it in Postplant**, enter the Steam Web API key, then log the bot account in and follow
+players there. It runs while Postplant is open (including in the tray) and listens on 127.0.0.1
+only. Demos go to Postplant's own folder and are picked up by its watcher.
 
 Without the `bzip2` command (Windows), demos are unpacked in JavaScript: about twice as slow
 (~20 s for a 200 MB demo), same result.
 
-### Docker service from the Windows app (always on)
+### In Docker (always on; servers and PCs)
 
-**Match bot** → **Docker service, always on** checks for Docker Desktop (and can install or start
-it), asks for the Steam Web API key and where to save demos, then builds and starts the bot in
-Docker and connects to it. It keeps running with the app closed. Its files live in
-`%LOCALAPPDATA%\com.cs2v.viewer\match-bot`. When a newer app carries a newer bot, the panel
-offers **Update bot**.
+Use the install script below. Postplant then connects to it with **Settings → Match bot → Connect
+to a bot**.
 
 Run only one bot per bot account: two bots logged in to the same Steam account keep logging each
 other out.
@@ -81,11 +77,10 @@ bot account in (password and Steam Guard are asked inside the container; only a 
 kept, in `data/refresh-token`), adds players, and starts the bot. It's safe to run again. You can
 also skip its login and player steps and do both from the app afterwards.
 
-At the end it prints the bot's **address and token**. In the CS2 2D Viewer app, choose **Match
-bot** → **On another computer** and enter them: the app then lists the matches the bot has
-found, opens them, logs the bot account in, follows players and fetches older matches. (Or click
-**Add folder** and choose the demos folder; new demos show up there too.) If the app runs on the
-same PC, it finds a script-installed bot by itself and offers to connect.
+At the end it prints the bot's **address and token**. In Postplant, open **Settings → Match bot →
+Connect to a bot** and enter them: Postplant then downloads new demos from the bot, and can log the
+bot account in, follow players and fetch older matches. (Or add the demos folder as a demo folder
+in Postplant; new demos show up there too.)
 
 ## Everyday use
 
@@ -102,11 +97,12 @@ docker compose down                                   # stop the bot
 docker compose up -d --build                          # start it again / after updating
 ```
 
-Everything here can also be done from the app's **Match bot** panel.
+Everything here can also be done from Postplant's **Match bot** settings.
 
 ### Running it on a server
 
-Full step-by-step guide (storage, NAS shares, backups, monitoring, updates): [INSTALL-DOCKER.md](INSTALL-DOCKER.md).
+Full step-by-step guide (storage, NAS shares, backups, monitoring, updates, moving from the 2D
+viewer's copy): [INSTALL-DOCKER.md](INSTALL-DOCKER.md).
 
 Run the installer on the server (Linux: `install.sh`), then set `BIND_ADDRESS=0.0.0.0` in `.env` and
 run `docker compose up -d`, so other computers on your network can reach the bot. In the app, use

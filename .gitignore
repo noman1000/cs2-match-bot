@@ -3,3 +3,4 @@
 data/
 demos/
 *.dem.part
+node_modules/

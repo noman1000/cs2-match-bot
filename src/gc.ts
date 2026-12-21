@@ -188,7 +188,7 @@ export class SteamBot implements GameCoordinator {
     }
     this.loggingOn = true;
     this.offlineSince ??= Date.now();
-    this.client.logOn({ refreshToken: token, machineName: "cs2v-match-bot" });
+    this.client.logOn({ refreshToken: token, machineName: "cs2-match-bot" });
   }
 
   /**
@@ -283,7 +283,7 @@ export class SteamBot implements GameCoordinator {
     this.login = { step: "working" };
     this.loggingOn = true;
     try {
-      this.client.logOn({ accountName, password, machineName: "cs2v-match-bot" });
+      this.client.logOn({ accountName, password, machineName: "cs2-match-bot" });
     } catch (e) {
       this.manualLogin = false;
       this.loggingOn = false;

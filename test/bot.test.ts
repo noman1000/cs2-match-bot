@@ -23,7 +23,7 @@ const CODE_ID = "3230642215713767580";
 const CODE2 = "CSGO-nCiaV-fzaaR-LFYqc-Ezp2y-CuvGA";
 const CODE3 = "CSGO-MrAH4-JVHvh-FhBXY-cEuYa-RTWLA";
 
-const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "cs2v-bot-"));
+const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "match-bot-bot-"));
 const player = (over: Partial<Player> = {}): Player => ({
   steamId: "76561198000000001",
   authCode: "ABCD-EFGHI-JKLM",

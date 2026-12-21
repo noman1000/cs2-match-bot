@@ -1,8 +1,8 @@
 services:
   match-bot:
     build: .
-    image: cs2v-match-bot
-    container_name: cs2v-match-bot
+    image: cs2-match-bot
+    container_name: cs2-match-bot
     restart: unless-stopped
     # Runs as the host user that owns data/ and the demos folder (install.sh fills these in on Linux).
     user: "${BOT_UID:-1000}:${BOT_GID:-1000}"
@@ -10,7 +10,7 @@ services:
     volumes:
       # Login token and what the bot has seen.
       - ./data:/data
-      # Finished demos. Point the CS2 2D Viewer's "Add folder" at this folder. The installers create
+      # Finished demos (Postplant fetches them over the API, or can watch this folder). The installers create
       # it; if it's missing (say a NAS share isn't mounted), the bot doesn't start, instead of
       # Docker creating an empty folder on the local disk and filling that.
       - type: bind
@@ -19,7 +19,7 @@ services:
         bind:
           create_host_path: false
     ports:
-      # The API the viewer app connects to. Only this computer can reach it unless BIND_ADDRESS
+      # The API Postplant connects to. Only this computer can reach it unless BIND_ADDRESS
       # is set to 0.0.0.0 in .env (for a bot on a server); it always needs BOT_TOKEN.
       - "${BIND_ADDRESS:-127.0.0.1}:${STATUS_PORT:-8730}:8730"
     environment:

@@ -69,7 +69,7 @@ if ! grep -q '^BOT_TOKEN=.' .env; then
   grep -v '^BOT_TOKEN=' .env > .env.tmp || true
   echo "BOT_TOKEN=$token" >> .env.tmp
   mv .env.tmp .env
-  echo "Made a bot token for the viewer app."
+  echo "Made a bot token for Postplant."
 fi
 demos_folder="$(grep '^DEMOS_FOLDER=' .env | cut -d= -f2-)"
 demos_folder="${demos_folder:-./demos}"
@@ -105,7 +105,7 @@ echo
 echo "The bot is running, and starts again whenever Docker starts."
 echo "New demos are saved to: $(cd "$demos_folder" && pwd)"
 echo
-echo "To connect the CS2 2D Viewer app, open Match bot and enter:"
+echo "To connect Postplant, open Settings -> Match bot -> Connect to a bot and enter:"
 echo "  Address: http://$host:${port:-8730}"
 echo "  Token:   $(grep '^BOT_TOKEN=' .env | cut -d= -f2-)"
 echo

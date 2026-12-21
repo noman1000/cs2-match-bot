@@ -46,7 +46,7 @@ export async function downloadDemo(
 let systemBzip2: boolean | null = null;
 function hasSystemBzip2(): boolean {
   if (systemBzip2 === null) {
-    if (process.env.CS2V_BUNZIP === "js") systemBzip2 = false;
+    if (process.env.MATCH_BOT_BUNZIP === "js") systemBzip2 = false;
     else {
       const r = spawnSync("bzip2", ["--help"], { stdio: "ignore", windowsHide: true });
       systemBzip2 = !r.error;

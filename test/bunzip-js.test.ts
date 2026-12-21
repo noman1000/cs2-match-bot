@@ -8,7 +8,7 @@ import path from "node:path";
 import http from "node:http";
 import { execFileSync } from "node:child_process";
 
-process.env.CS2V_BUNZIP = "js"; // (not BZIP2: bzip2 itself reads that variable for its options)
+process.env.MATCH_BOT_BUNZIP = "js"; // (not BZIP2: bzip2 itself reads that variable for its options)
 const { downloadDemo } = await import("../src/download.ts");
 
 let hasBzip2 = true;
@@ -21,7 +21,7 @@ try {
 test("unpacks .dem.bz2 downloads without a bzip2 command", { skip: !hasBzip2 && "bzip2 not installed (needed to make the test file)" }, async () => {
   const demo = Buffer.concat([Buffer.from("PBDEMS2\0"), Buffer.alloc(300_000, 3), Buffer.from("end")]);
   // Compress from a file: piping this much into bzip2 through stdin is flaky on Windows.
-  const src = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "cs2v-bz-src-")), "demo.dem");
+  const src = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "match-bot-bz-src-")), "demo.dem");
   fs.writeFileSync(src, demo);
   const packed = execFileSync("bzip2", ["-c", src]);
   const server = http.createServer((req, res) => {
@@ -30,7 +30,7 @@ test("unpacks .dem.bz2 downloads without a bzip2 command", { skip: !hasBzip2 && 
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cs2v-bunzip-"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "match-bot-bunzip-"));
   try {
     const file = await downloadDemo(`${base}/ok.dem.bz2`, dir, "m", null);
     assert.deepEqual(fs.readFileSync(file), demo);

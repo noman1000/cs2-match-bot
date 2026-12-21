@@ -1,8 +1,8 @@
 {
-  "name": "cs2v-match-bot",
+  "name": "cs2-match-bot",
   "version": "0.1.0",
   "private": true,
-  "description": "Follows your CS2 matchmaking history with a Steam bot account and downloads each new demo into a folder the CS2 2D Viewer watches.",
+  "description": "Follows your CS2 matchmaking history with a Steam bot account and downloads each new demo, for Postplant or any app that reads a demos folder.",
   "type": "module",
   "engines": {
     "node": ">=22.18"

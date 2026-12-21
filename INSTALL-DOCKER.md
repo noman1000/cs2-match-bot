@@ -1,19 +1,19 @@
 # Run the match bot on a server with Docker
 
 This guide installs the match bot as an always-on Docker service on a Linux server, for example
-a home server, a NAS that runs Docker, or a VM or container on Proxmox. The CS2 2D Viewer app then
+a home server, a NAS that runs Docker, or a VM or container on Proxmox. Postplant then
 connects to it over your local network.
 
-For a bot on your own Windows PC, you do not need this guide: use **Match bot** in the app (see
-[README.md](README.md)).
+For a bot on your own Windows PC, you do not need this guide: Postplant can run the bot itself
+(**Settings → Match bot → Run it in Postplant**, see [README.md](README.md)).
 
 ## Overview
 
 | Item | Default | Where to set it |
 | --- | --- | --- |
 | API port | `8730` | `STATUS_PORT` in `.env` |
-| Bot settings and secrets | `match-bot/.env` | the installer writes it |
-| Login token and match list | `match-bot/data/` | fixed |
+| Bot settings and secrets | `.env` | the installer writes it |
+| Login token and match list | `data/` | fixed |
 | Demos | the folder you choose | `DEMOS_FOLDER` in `.env` |
 | User that owns `data/` and the demos | the user that runs the installer | `BOT_UID` / `BOT_GID` in `.env` |
 
@@ -89,9 +89,9 @@ Choose this before you install, because it is difficult to move later.
 ## 3. Get the code
 
 ```sh
-sudo mkdir -p /opt/cs2-2d-viewer && sudo chown "$USER": /opt/cs2-2d-viewer
-git clone https://github.com/TimHyatt707/cs2-2d-viewer /opt/cs2-2d-viewer
-cd /opt/cs2-2d-viewer/match-bot
+sudo mkdir -p /opt/cs2-match-bot && sudo chown "$USER": /opt/cs2-match-bot
+git clone https://github.com/noman1000/cs2-match-bot /opt/cs2-match-bot
+cd /opt/cs2-match-bot
 ```
 
 For a private copy of the repository, use a read-only deploy key or a read-only access token, so
@@ -149,7 +149,7 @@ account logs in.
 
 ## 5. Connect the app
 
-In the CS2 2D Viewer: **Match bot → On another computer**.
+In Postplant: **Settings → Match bot → Connect to a bot**.
 
 - Address: `http://<server IP>:8730`
 - Token: the `BOT_TOKEN` value from `.env` (`grep ^BOT_TOKEN= .env`)
@@ -174,7 +174,7 @@ Run only one bot for each bot account. Two bots on the same Steam account log ea
 
 | What | How |
 | --- | --- |
-| `.env` and `data/` | Include `match-bot/` in your server or VM backup. These files are small. Without them, you must log in and add every player again. |
+| `.env` and `data/` | Include this folder (`/opt/cs2-match-bot`) in your server or VM backup. These files are small. Without them, you must log in and add every player again. |
 | Demos | Use snapshots or backups on the NAS or disk that holds them. Valve deletes demos after a few weeks, so the bot cannot download an old demo again. |
 
 Note: if the demos are on an NFS mount inside a VM, a backup of the VM (for example Proxmox
@@ -270,3 +270,22 @@ df -h "$(grep ^DEMOS_FOLDER= .env | cut -d= -f2-)"
 | The container does not start after a reboot | The demos folder is not there (the NAS is off or not mounted). Mount it, then `docker compose up -d`. |
 | "Permission denied" on the demos folder or `data/` | `BOT_UID`/`BOT_GID` do not match the owner. Do `ls -ln` on both folders, and correct `.env` or the owner. |
 | The bot logs in and out again and again | Another bot (or the app's built-in bot) uses the same bot account. Run only one. |
+
+## Moving from the CS2 2D Viewer's copy
+
+The bot used to live in the `match-bot` folder of `TimHyatt707/cs2-2d-viewer`, as the
+`cs2v-match-bot` container. To move a running bot here without logging it in again:
+
+```sh
+cd /opt/cs2-2d-viewer/match-bot && docker compose down
+sudo mkdir -p /opt/cs2-match-bot && sudo chown "$USER": /opt/cs2-match-bot
+git clone https://github.com/noman1000/cs2-match-bot /opt/cs2-match-bot
+cp -a /opt/cs2-2d-viewer/match-bot/.env /opt/cs2-2d-viewer/match-bot/data /opt/cs2-match-bot/
+cd /opt/cs2-match-bot && docker compose up -d --build
+```
+
+`.env` keeps the API key, demos folder and `BOT_TOKEN`, so Postplant stays connected; `data/` keeps
+the login token, the followed players and the match list, so nothing is downloaded twice. The
+container is now called `cs2-match-bot`. If something deploys the bot for you (Ansible, a script),
+point it at the new repository and folder, and have it run `docker compose up -d --build` so an
+update rebuilds the image.

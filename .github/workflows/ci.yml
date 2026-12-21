@@ -1,0 +1,40 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci --no-audit --no-fund
+      - run: npm run typecheck
+      - run: npm test
+      # The packages Postplant bundles with the bot must have no known vulnerabilities.
+      - run: npm audit --omit=dev --audit-level=low
+        if: matrix.os == 'ubuntu-latest'
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t cs2-match-bot .
+      - name: The image starts and answers /health
+        run: |
+          mkdir -p data demos
+          docker run -d --name bot -e STEAM_API_KEY=00000000000000000000000000000000 -e BOT_TOKEN=ci -e STATUS_PORT=8730 \
+            -p 8730:8730 -v "$PWD/data:/data" -v "$PWD/demos:/demos" --user "$(id -u):$(id -g)" cs2-match-bot
+          for i in $(seq 1 30); do curl -fs http://127.0.0.1:8730/health && exit 0; sleep 1; done
+          docker logs bot; exit 1
