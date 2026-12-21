@@ -13,10 +13,14 @@ export type InboxItem =
 
 export const inboxDir = (dataDir: string) => path.join(dataDir, "inbox");
 
+/** Keeps requests posted in the same millisecond in the order they were posted (names sort by it). */
+let posted = 0;
+
 export function postToInbox(dataDir: string, item: InboxItem) {
   const dir = inboxDir(dataDir);
   fs.mkdirSync(dir, { recursive: true });
-  const name = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}.json`;
+  const seq = String(posted++ % 1e6).padStart(6, "0");
+  const name = `${Date.now()}-${seq}-${Math.random().toString(36).slice(2, 8)}.json`;
   fs.writeFileSync(path.join(dir, `${name}.tmp`), JSON.stringify(item), { mode: 0o600 });
   fs.renameSync(path.join(dir, `${name}.tmp`), path.join(dir, name));
 }
