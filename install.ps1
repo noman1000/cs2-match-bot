@@ -50,7 +50,7 @@ if (Test-Path .env) {
     Write-Host 'Keeping the existing settings in .env (delete it to start over).'
 } else {
     Write-Host 'The bot needs a Steam Web API key: https://steamcommunity.com/dev/apikey'
-    Write-Host '(Any Steam account that has spent at least $5 can make one; your main account is fine.)'
+    Write-Host '(The account needs at least $5 spent on Steam and the Steam Guard Mobile Authenticator on; your main account is fine.)'
     $key = Ask 'Steam Web API key'
     if ($key -notmatch '^[0-9A-Fa-f]{32}$') { throw 'That does not look like a Steam Web API key (32 hex characters).' }
     $defaultFolder = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'CS2 Match Demos'

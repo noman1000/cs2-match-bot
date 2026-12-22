@@ -26,8 +26,9 @@ never kicks it: it waits until the game closes. So it can run on:
 
 - **Docker**: Docker Desktop on Windows/macOS, Docker Engine with Compose v2 on Linux.
   The installer offers to install it.
-- **A Steam Web API key** from <https://steamcommunity.com/dev/apikey>. Any account that has spent
-  at least $5 on Steam can make one; your main account's key is fine (it only reads match history).
+- **A Steam Web API key** from <https://steamcommunity.com/dev/apikey>. The account
+  needs at least $5 spent on Steam **and** the Steam Guard Mobile Authenticator turned on (in the
+  Steam mobile app). Your main account's key is fine (it only reads match history).
 - **The bot account's** name and password, and a Steam Guard code once (from its email, or from
   the Steam mobile app's authenticator if it has one).
 - **For each player to follow** (you, and friends if they agree):

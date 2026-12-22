@@ -105,7 +105,8 @@ bash install.sh
 
 The script asks for:
 
-1. **The Steam Web API key** (<https://steamcommunity.com/dev/apikey>).
+1. **The Steam Web API key** (<https://steamcommunity.com/dev/apikey>). The account needs at least
+   $5 spent on Steam and the Steam Guard Mobile Authenticator turned on.
 2. **The demos folder.** Enter the folder from step 2.
 3. **How often to check** (minutes, default 10).
 

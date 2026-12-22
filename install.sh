@@ -46,7 +46,7 @@ if [ -f .env ]; then
   echo "Keeping the existing settings in .env (delete it to start over)."
 else
   echo "The bot needs a Steam Web API key: https://steamcommunity.com/dev/apikey"
-  echo "(Any Steam account that has spent at least \$5 can make one; your main account is fine.)"
+  echo "(The account needs at least \$5 spent on Steam and the Steam Guard Mobile Authenticator on; your main account is fine.)"
   key="$(ask 'Steam Web API key')"
   if ! [[ "$key" =~ ^[0-9A-Fa-f]{32}$ ]]; then echo "That does not look like a Steam Web API key (32 hex characters)."; exit 1; fi
   folder="$(ask 'Folder to save demos in' "$HOME/CS2 Match Demos")"
