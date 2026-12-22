@@ -12,7 +12,7 @@ import { loadConfig, stateFile, tokenFile, type Config } from "./config.ts";
 import { Store } from "./store.ts";
 import { nextShareCode } from "./steam-api.ts";
 import { SteamBot } from "./gc.ts";
-import { downloadDemo } from "./download.ts";
+import { downloadDemo, findDemo } from "./download.ts";
 import { pollOnce } from "./poll.ts";
 import { applyInbox, postToInbox, readInbox } from "./inbox.ts";
 import { startApiServer } from "./api.ts";
@@ -74,6 +74,7 @@ async function run(config: Config) {
         nextCode: (p, known) => nextShareCode(config.apiKey, p.steamId, p.authCode, known),
         gc: bot,
         download: (url, name, t) => downloadDemo(url, config.demosDir, name, t),
+        existing: (matchId, url) => findDemo([config.demosDir, ...config.otherDemoDirs], matchId, url),
         log,
       });
       lastPoll = Date.now();

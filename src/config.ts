@@ -8,6 +8,8 @@ export interface Config {
   dataDir: string;
   /** Where finished demos go. The desktop app watches this folder. */
   demosDir: string;
+  /** Other folders that may already have a match's demo (e.g. CS2's replays folder); never written to. */
+  otherDemoDirs: string[];
   pollMinutes: number;
   statusPort: number;
   /** Password the app sends to use the API. Without it the API is off. */
@@ -27,6 +29,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     apiKey: (env.STEAM_API_KEY ?? "").trim(),
     dataDir: path.resolve(env.DATA_DIR ?? "data"),
     demosDir: path.resolve(env.DEMOS_DIR ?? "demos"),
+    otherDemoDirs: (env.OTHER_DEMO_DIRS ?? "").split(path.delimiter).filter((d) => d.trim()).map((d) => path.resolve(d.trim())),
     pollMinutes: num("POLL_MINUTES", 10, 2),
     statusPort: num("STATUS_PORT", 8730, 1),
     apiToken: (env.BOT_TOKEN ?? "").trim(),

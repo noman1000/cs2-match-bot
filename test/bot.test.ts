@@ -8,7 +8,7 @@ import { execFileSync } from "node:child_process";
 import { decodeShareCode, isAuthCode, isShareCode, nextShareCode, SteamApiError } from "../src/steam-api.ts";
 import { addMatch, MAX_ATTEMPTS, pollOnce, RECENT_MS, type PollDeps } from "../src/poll.ts";
 import { gameInfoFrom, GcUnavailableError, tokenProblem, type GameCoordinator } from "../src/gc.ts";
-import { demoBaseName, downloadDemo, DemoGoneError } from "../src/download.ts";
+import { cs2DemoName, demoBaseName, demoTime, downloadDemo, DemoGoneError, findDemo } from "../src/download.ts";
 import { applyInbox, postToInbox } from "../src/inbox.ts";
 import { Store, type Player, type State } from "../src/store.ts";
 import { startApiServer, statusJson, tokenMatches, type BotView } from "../src/api.ts";
@@ -250,6 +250,7 @@ test("the API needs the token, serves demos from the demos folder only, and neve
     apiKey: "K",
     dataDir: path.join(root, "data"),
     demosDir: path.join(root, "demos"),
+    otherDemoDirs: [],
     pollMinutes: 10,
     statusPort: 0,
     apiToken: "tok-123",
@@ -503,4 +504,50 @@ test("a recent match whose demo isn't on Valve's server yet is retried, and old 
   assert.equal(state.matches[CODE_ID]!.status, "expired");
   await pollOnce(deps);
   assert.equal(state.matches[CODE_ID]!.status, "expired");
+});
+
+test("finds a match's demo on disk: the bot's own, or CS2's download once the link is known", () => {
+  const demos = tmp();
+  const replays = tmp();
+  const url = "http://replay129.valve.net/730/003859125112997413012_1201094248.dem.bz2";
+  assert.equal(cs2DemoName(url), "match730_003859125112997413012_1201094248_129.dem");
+  assert.equal(cs2DemoName("https://example.com/x.dem"), null);
+  const dirs = [demos, path.join(demos, "missing"), replays];
+  // Unfinished, empty and other matches' files don't count.
+  fs.writeFileSync(path.join(demos, `2026-12-12_2130_${CODE_ID}.dem.part`), "x");
+  fs.writeFileSync(path.join(demos, `match_${CODE_ID}.dem`), "");
+  fs.writeFileSync(path.join(demos, `2026-12-12_2130_9${CODE_ID}.dem`), "x");
+  assert.equal(findDemo(dirs, CODE_ID, url), null);
+  const cs2 = path.join(replays, cs2DemoName(url)!);
+  fs.writeFileSync(cs2, "x");
+  assert.equal(findDemo(dirs, CODE_ID), null);
+  assert.equal(findDemo(dirs, CODE_ID, url), cs2);
+  const own = path.join(demos, `2026-12-12_2130_${CODE_ID}.dem`);
+  fs.writeFileSync(own, "x");
+  assert.equal(findDemo(dirs, CODE_ID), own);
+  assert.equal(demoTime(own), Date.UTC(2026, 11, 12, 21, 30));
+});
+
+test("a bot set up anew doesn't download demos it already has", async () => {
+  const state: State = { players: [player()], matches: {} };
+  addMatch(state, CODE, "76561198000000001", 0);
+  addMatch(state, CODE2, "76561198000000001", 1);
+  const downloads: string[] = [];
+  const asked: string[] = [];
+  const deps: PollDeps = {
+    state,
+    save: () => {},
+    nextCode: async () => null,
+    gc: { requestGame: async (code) => (asked.push(code), { matchId: decodeShareCode(code).matchId, matchTime: 5, demoUrl: "http://replay1.valve.net/730/1_2.dem.bz2" }) },
+    download: async (url) => (downloads.push(url), "/demos/new.dem"),
+    // The first is the bot's own file, the second one CS2 downloaded (known by its link).
+    existing: (id, url) => (id === CODE_ID ? `/demos/2026-12-12_2130_${CODE_ID}.dem` : url ? "/replays/match730_1_2_1.dem" : null),
+    log: () => {},
+    now: () => 10,
+  };
+  assert.deepEqual(await pollOnce(deps), { found: 0, saved: 0 });
+  assert.deepEqual(downloads, []);
+  assert.deepEqual(asked, [CODE2]);
+  assert.ok(Object.values(state.matches).every((m) => m.status === "downloaded"));
+  assert.equal(state.matches[CODE_ID]!.matchTime, Date.UTC(2026, 11, 12, 21, 30));
 });

@@ -134,6 +134,8 @@ same match share one download. Demos are about 100–300 MB each and are never d
 ### Older matches
 
 The bot only walks forward from the share code it was given, so it starts with your latest match.
+A demo that's already in the demos folder isn't downloaded again, even if the bot was set up anew;
+`OTHER_DEMO_DIRS` can name more folders to check, such as CS2's own `replays` (Postplant sets it).
 To fetch older ones, run `backfill` and paste the share code of an older match. Steam checks which
 followed player it belongs to; the bot then downloads that match and every one after it, skipping
 those it already has, while new matches keep arriving as usual. Valve deletes demos after a few

@@ -2,7 +2,7 @@
 import { GcUnavailableError, type GameCoordinator } from "./gc.ts";
 import type { Match, Player, State } from "./store.ts";
 import { matchIdOf, SteamApiError } from "./steam-api.ts";
-import { DemoGoneError, demoBaseName } from "./download.ts";
+import { DemoGoneError, demoBaseName, demoTime } from "./download.ts";
 
 /** Give up on a match after this many tries (with the retry delays below, about a day). */
 export const MAX_ATTEMPTS = 8;
@@ -20,6 +20,8 @@ export interface PollDeps {
   nextCode: (player: Player, knownCode: string) => Promise<string | null>;
   gc: GameCoordinator;
   download: (url: string, baseName: string, matchTime: number | null) => Promise<string>;
+  /** A demo of the match that's already on disk, so it isn't downloaded again. */
+  existing?: (matchId: string, demoUrl?: string) => string | null;
   log: (msg: string) => void;
   now?: () => number;
 }
@@ -123,6 +125,7 @@ async function backfillStep(p: Player, d: PollDeps, now: () => number): Promise<
 }
 
 async function processMatch(m: Match, d: PollDeps, now: () => number): Promise<boolean> {
+  if (alreadyHere(m, d)) return false;
   m.attempts++;
   try {
     if (!m.demoUrl) {
@@ -133,6 +136,7 @@ async function processMatch(m: Match, d: PollDeps, now: () => number): Promise<b
         return retryOrGiveUp(m, now, "no-demo", "Valve has no demo for this match.");
       }
       m.demoUrl = info.demoUrl;
+      if (alreadyHere(m, d)) return false;
     }
     m.file = await d.download(m.demoUrl, demoBaseName(m.matchId, m.matchTime ?? null), m.matchTime ?? null);
     m.status = "downloaded";
@@ -160,6 +164,19 @@ async function processMatch(m: Match, d: PollDeps, now: () => number): Promise<b
     d.log(`Match ${m.matchId}: ${(e as Error).message}`);
     return retryOrGiveUp(m, now, "failed", (e as Error).message);
   }
+}
+
+/** Takes a demo that's already on disk as this match's download. */
+function alreadyHere(m: Match, d: PollDeps): boolean {
+  const file = d.existing?.(m.matchId, m.demoUrl);
+  if (!file) return false;
+  m.file = file;
+  m.matchTime ??= demoTime(file);
+  m.status = "downloaded";
+  delete m.error;
+  delete m.nextTryAt;
+  d.log(`Match ${m.matchId} is already on disk (${file}); not downloading it again.`);
+  return true;
 }
 
 function isRecent(m: Match, now: number): boolean {

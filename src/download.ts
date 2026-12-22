@@ -79,6 +79,47 @@ async function bunzipSystem(input: Readable, outFile: string) {
   if (code !== 0) throw new Error(`The demo download was damaged (bzip2: ${stderr.trim() || `exit ${code}`}).`);
 }
 
+/** The name CS2 gives a demo it downloads itself: match730_<the link's file name>_<replay server>.dem. */
+export function cs2DemoName(url: string): string | null {
+  const m = /^https?:\/\/replay(\d+)\.[^/]+\/730\/(\d+_\d+)\.dem/i.exec(url);
+  return m ? `match730_${m[2]}_${m[1]}.dem` : null;
+}
+
+/**
+ * A demo of this match that's already on disk: one the bot saved (also before its match list was
+ * lost or started over), or, once the link is known, one CS2 downloaded. Finished files only, since
+ * downloads carry .part until they're complete.
+ */
+export function findDemo(dirs: string[], matchId: string, demoUrl?: string): string | null {
+  const own = new RegExp(`^(\\d{4}-\\d{2}-\\d{2}_\\d{4}|match)_${matchId}\\.dem$`, "i");
+  const cs2 = demoUrl ? cs2DemoName(demoUrl)?.toLowerCase() : undefined;
+  for (const dir of dirs) {
+    let names: string[];
+    try {
+      names = fs.readdirSync(dir);
+    } catch {
+      continue; // no such folder
+    }
+    for (const name of names) {
+      if (!own.test(name) && name.toLowerCase() !== cs2) continue;
+      const file = path.join(dir, name);
+      try {
+        const st = fs.statSync(file);
+        if (st.isFile() && st.size > 0) return file;
+      } catch {
+        // gone in the meantime
+      }
+    }
+  }
+  return null;
+}
+
+/** When a demo's match was played: from the bot's file name, else the file's date. */
+export function demoTime(file: string): number {
+  const m = /^(\d{4}-\d{2}-\d{2})_(\d{2})(\d{2})_\d+\.dem$/i.exec(path.basename(file));
+  return m ? Date.parse(`${m[1]}T${m[2]}:${m[3]}:00Z`) : fs.statSync(file).mtimeMs;
+}
+
 /** File name for a match: when it was played, then the match id, e.g. 2026-12-12_2130_3230642215713767580. */
 export function demoBaseName(matchId: string, matchTime: number | null): string {
   if (!matchTime) return `match_${matchId}`;
