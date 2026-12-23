@@ -57,7 +57,7 @@ test("odd requests, a vanished demo and callers that hang up don't take the bot 
     for (let i = 0; i < 5; i++) assert.equal((await fetch(`http://127.0.0.1:${port}/api/status`, { headers: { Authorization: "Bearer wr0ng" } })).status, 401);
     assert.equal(logs.filter((l) => /refused/.test(l)).length, 1);
     assert.ok(!logs.join().includes("wr0ng"));
-    assert.ok(logs.some((l) => /short enough to guess/.test(l)));
+    assert.ok(logs.some((l) => /enough to guess/.test(l)));
   } finally {
     server.closeAllConnections();
     server.close();

@@ -255,6 +255,7 @@ test("the API needs the token, serves demos from the demos folder only, and neve
     statusPort: 0,
     apiToken: "tok-123",
     loginKey: "",
+    requireEncryption: false,
     listenHost: "127.0.0.1",
     exitWithStdin: false,
   };

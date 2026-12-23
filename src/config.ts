@@ -16,6 +16,8 @@ export interface Config {
   apiToken: string;
   /** Encrypts the saved Steam login token and auth codes (see login-token.ts). Empty: saved as plain text. */
   loginKey: string;
+  /** Refuse API requests that aren't encrypted (older versions of Postplant, HTTPS proxies). */
+  requireEncryption: boolean;
   /** Address the API listens on: only this computer, except in Docker (0.0.0.0 there; the port mapping limits it). */
   listenHost: string;
   /** Run by the desktop app: quit when the app closes our stdin (or dies). */
@@ -36,6 +38,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     statusPort: num("STATUS_PORT", 8730, 1),
     apiToken: (env.BOT_TOKEN ?? "").trim(),
     loginKey: (env.LOGIN_KEY ?? "").trim(),
+    requireEncryption: /^(1|true|yes|on)$/i.test((env.REQUIRE_ENCRYPTION ?? "").trim()),
     listenHost: (env.LISTEN_HOST ?? "").trim() || "127.0.0.1",
     exitWithStdin: env.EXIT_WITH_STDIN === "1",
   };

@@ -1,8 +1,9 @@
 // The bot's HTTP API, used by Postplant's match bot settings.
-// Every route but /health needs `Authorization: Bearer <BOT_TOKEN>`. Auth codes and the Steam API
+// Every route but /health needs BOT_TOKEN: as the key of an encrypted connection (encryption.ts), or, for
+// older versions of Postplant and HTTPS proxies, as `Authorization: Bearer <BOT_TOKEN>`. Auth codes and the Steam API
 // key never appear in any answer.
 //
-//   GET    /health                 { ok }                                  (no token)
+//   GET    /health                 { ok, connected, encryption }           (no token)
 //   GET    /api/status             connection, players, matches
 //   POST   /api/check              look for new matches now
 //   POST   /api/players            { steamId, authCode, shareCode }        follow a player
@@ -17,9 +18,11 @@ import http from "node:http";
 import path from "node:path";
 import { timingSafeEqual } from "node:crypto";
 import { pipeline } from "node:stream/promises";
+import type { TLSSocket } from "node:tls";
 import type { Config } from "./config.ts";
 import type { State } from "./store.ts";
 import { followPlayer, InputError, startBackfill } from "./actions.ts";
+import { acceptEncrypted, MIN_TOKEN } from "./encryption.ts";
 import { postToInbox } from "./inbox.ts";
 import { readDemoMap } from "./demo-header.ts";
 import type { LoginState } from "./gc.ts";
@@ -91,8 +94,6 @@ function fileSize(file: string): number | null {
 // No CORS headers: Postplant calls the bot from its own service, and web pages have no business here.
 const HEADERS = { "X-Content-Type-Options": "nosniff", "Cache-Control": "no-store" };
 const JSON_HEADERS = { ...HEADERS, "Content-Type": "application/json" };
-/** A token shorter than this is worth guessing at. The installers make 48 characters. */
-const MIN_TOKEN = 24;
 
 export function tokenMatches(header: string | undefined, token: string): boolean {
   if (!token) return false;
@@ -117,16 +118,19 @@ export function startApiServer(config: Config, v: BotView, log: (m: string) => v
     refusedLogged = Date.now();
   };
 
+  const encryption = config.apiToken.length >= MIN_TOKEN;
   const server = http.createServer(async (req, res) => {
     let route = "";
     try {
       const url = URL.parse(req.url ?? "/", "http://bot");
       if (!url) return send(res, 400, { error: "Bad address." });
       route = `${req.method} ${url.pathname}`;
-      if (route === "GET /health") return send(res, 200, { ok: true, connected: v.connected() });
+      if (route === "GET /health") return send(res, 200, { ok: true, connected: v.connected(), encryption });
       if (!url.pathname.startsWith("/api/")) return send(res, 404, { error: "Not found." });
       if (!config.apiToken) return send(res, 503, { error: "BOT_TOKEN isn't set in the bot's .env, so the API is switched off." });
-      if (!tokenMatches(req.headers.authorization, config.apiToken)) {
+      const encrypted = encryption && (req.socket as TLSSocket).encrypted === true; // so the caller knows the token
+      if (!encrypted && config.requireEncryption) return send(res, 426, { error: "This bot only takes encrypted connections. Update Postplant." });
+      if (!encrypted && !tokenMatches(req.headers.authorization, config.apiToken)) {
         noteRefused(req.socket.remoteAddress);
         return send(res, 401, { error: "Wrong or missing bot token." });
       }
@@ -194,7 +198,8 @@ export function startApiServer(config: Config, v: BotView, log: (m: string) => v
   server.headersTimeout = 15_000;
   server.requestTimeout = 30_000;
   server.maxConnections = 100;
-  if (config.apiToken && config.apiToken.length < MIN_TOKEN) log(`BOT_TOKEN is short enough to guess: use at least ${MIN_TOKEN} random characters.`);
+  if (encryption) acceptEncrypted(server, config.apiToken, noteRefused);
+  else if (config.apiToken) log(`BOT_TOKEN is too short to encrypt the connection with, and short enough to guess: use at least ${MIN_TOKEN} random characters.`);
   server.on("error", (e) => log(`API unavailable: ${e.message}`));
   server.listen(config.statusPort, config.listenHost, () => log(`API on port ${config.statusPort}${config.apiToken ? "" : " (off: no BOT_TOKEN)"}.`));
   return server;
