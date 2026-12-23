@@ -5,7 +5,7 @@ import path from "node:path";
 
 export interface Player {
   steamId: string;
-  /** Match history authentication code (help.steampowered.com). Never leaves the bot. */
+  /** Match history authentication code (help.steampowered.com), encrypted if there's a LOGIN_KEY. Never leaves the bot. */
   authCode: string;
   /** The newest share code seen for this player; Steam is asked for the one after it. */
   lastCode: string;
@@ -74,9 +74,9 @@ export class Store {
   }
 
   save() {
-    fs.mkdirSync(path.dirname(this.file), { recursive: true });
+    fs.mkdirSync(path.dirname(this.file), { recursive: true, mode: 0o700 });
     const tmp = `${this.file}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(this.state, null, 2));
+    fs.writeFileSync(tmp, JSON.stringify(this.state, null, 2), { mode: 0o600 }); // it holds auth codes
     fs.renameSync(tmp, this.file);
   }
 }

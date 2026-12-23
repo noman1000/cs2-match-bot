@@ -163,13 +163,21 @@ Run only one bot for each bot account. Two bots on the same Steam account log ea
 
 - **Keep it on your local network.** Do not forward port 8730 on your router and do not put it
   behind a public reverse proxy. A VPN into your home network is fine.
+- **The connection is not encrypted.** The app talks to the bot over plain HTTP, so someone who can
+  listen in on your network can read the token, and the Steam password if you log the bot account in
+  from the app. On a network you do not fully trust, log in on the server instead
+  (`docker compose run --rm match-bot login`), and use a VPN or a reverse proxy with HTTPS (such as
+  Caddy); the app accepts an `https://` address.
+- **The container is locked down:** read-only except for `data/` and the demos folder, no Linux
+  capabilities, not root. The bot only downloads demos from Valve's replay servers.
 - **Secrets:**
   - `.env` holds the Steam Web API key and `BOT_TOKEN`.
   - `data/refresh-token` is a full login to the bot account for about 200 days (the bot renews it).
-    Set `LOGIN_KEY` in `.env` to encrypt it, which helps if `data/` is copied without `.env`.
+    Set `LOGIN_KEY` in `.env` to encrypt it and the codes in `state.json`, which helps if `data/` is copied without `.env`.
   - `data/state.json` holds the followed players' match history authentication codes.
 
-  Keep these files private (`chmod 600 .env`). Keep the key and the token in a password
+  Keep these files private (`chmod 600 .env`, `chmod 700 data`; run `install.sh` again to do it).
+  Installers before December 2026 left `.env` readable for every user on the server. Keep the key and the token in a password
   manager too.
 
 ## 7. Backups

@@ -6,19 +6,73 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import unbzip2 from "unbzip2-stream";
-import { Readable } from "node:stream";
+import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 
 export class DemoGoneError extends Error {}
+
+/** Far above any real demo (100-300 MB): stops a bad download from filling the disk. */
+export const MAX_DEMO_BYTES = 3 * 1024 ** 3;
+const MAX_REDIRECTS = 3;
+
+/** Valve's replay servers, and Perfect World's in China. Their links are plain http, so anything on the way could redirect the bot elsewhere. */
+export function isReplayUrl(url: string): boolean {
+  const u = URL.parse(url);
+  return !!u && /^https?:$/.test(u.protocol) && /^replay\d+\.(valve\.net|wmsj\.cn)$/.test(u.hostname) && !u.port && !u.username && !u.password;
+}
+
+export interface DownloadOptions {
+  fetchImpl?: typeof fetch;
+  allowed?: (url: string) => boolean;
+  maxBytes?: number;
+}
+
+/** Fetches from replay servers only, also when redirected. */
+async function fetchDemo(url: string, { fetchImpl = fetch, allowed = isReplayUrl }: DownloadOptions): Promise<Response> {
+  const signal = AbortSignal.timeout(15 * 60_000);
+  for (let i = 0; i <= MAX_REDIRECTS; i++) {
+    if (!allowed(url)) throw new Error(`The demo link points to ${URL.parse(url)?.host || "an unknown place"}, which isn't a replay server.`);
+    const res = await fetchImpl(url, { signal, redirect: "manual" });
+    const to = res.status >= 300 && res.status < 400 ? res.headers.get("location") : null;
+    if (!to) return res;
+    await res.body?.cancel();
+    url = URL.parse(to, url)?.href ?? "";
+  }
+  throw new Error("The replay server kept redirecting.");
+}
+
+/** Passes data on until there's too much of it. */
+function limit(max: number): Transform {
+  let size = 0;
+  return new Transform({
+    transform(chunk: Buffer, _enc, done) {
+      size += chunk.length;
+      if (size > max) done(new Error("too large for a demo"));
+      else done(null, chunk);
+    },
+  });
+}
+
+/** Every CS2 demo starts with this. */
+function isDemo(file: string): boolean {
+  const fd = fs.openSync(file, "r");
+  try {
+    const head = Buffer.alloc(8);
+    return fs.readSync(fd, head, 0, 8, 0) === 8 && head.toString("latin1") === "PBDEMS2\0";
+  } finally {
+    fs.closeSync(fd);
+  }
+}
 
 export async function downloadDemo(
   url: string,
   destDir: string,
   baseName: string,
   mtimeMs: number | null,
-  fetchImpl: typeof fetch = fetch,
+  options: DownloadOptions = {},
 ): Promise<string> {
-  const res = await fetchImpl(url, { signal: AbortSignal.timeout(15 * 60_000) });
+  const max = options.maxBytes ?? MAX_DEMO_BYTES;
+  const res = await fetchDemo(url, options);
   if (res.status === 404 || res.status === 410) throw new DemoGoneError("Valve has already deleted this demo (they keep them for a few weeks).");
   if (!res.ok || !res.body) throw new Error(`The replay server answered HTTP ${res.status}.`);
 
@@ -27,8 +81,9 @@ export async function downloadDemo(
   const part = `${final}.part`;
   const body = Readable.fromWeb(res.body as import("node:stream/web").ReadableStream);
   try {
-    if (/\.bz2($|\?)/i.test(url)) await bunzip(body, part);
-    else await pipeline(body, fs.createWriteStream(part));
+    if (/\.bz2($|\?)/i.test(url)) await bunzip(body, part, max);
+    else await pipeline(body, limit(max), fs.createWriteStream(part));
+    if (!isDemo(part)) throw new Error("The download isn't a CS2 demo.");
     fs.renameSync(part, final);
   } catch (e) {
     fs.rmSync(part, { force: true });
@@ -56,27 +111,35 @@ function hasSystemBzip2(): boolean {
 }
 
 /** Unpacks a streamed .bz2 into a file without holding it in memory: system bzip2 (fast) or a JS fallback. */
-async function bunzip(input: Readable, outFile: string) {
-  if (hasSystemBzip2()) return bunzipSystem(input, outFile);
+async function bunzip(input: Readable, outFile: string, max: number) {
+  if (hasSystemBzip2()) return bunzipSystem(input, outFile, max);
   try {
-    await pipeline(input, unbzip2(), fs.createWriteStream(outFile));
+    await pipeline(input, limit(max), unbzip2(), limit(max), fs.createWriteStream(outFile));
   } catch (e) {
     throw new Error(`The demo download was damaged (${(e as Error).message}).`);
   }
 }
 
 /** Streams through the system bzip2, the fastest way. */
-async function bunzipSystem(input: Readable, outFile: string) {
+async function bunzipSystem(input: Readable, outFile: string, max: number) {
   const child = spawn("bzip2", ["-dc"], { stdio: ["pipe", "pipe", "pipe"] });
   let stderr = "";
-  child.stderr.on("data", (d) => (stderr += d));
+  child.stderr.on("data", (d) => (stderr = (stderr + d).slice(0, 1000)));
   const exited = new Promise<number>((resolve, reject) => {
     child.on("error", (e) => reject(new Error(`Couldn't run bzip2 (${e.message}).`)));
     child.on("close", (code) => resolve(code ?? 1));
   });
-  await Promise.all([pipeline(input, child.stdin), pipeline(child.stdout, fs.createWriteStream(outFile))]);
+  exited.catch(() => {}); // reported below, or by the pipelines first
+  const done = await Promise.allSettled([pipeline(input, limit(max), child.stdin), pipeline(child.stdout, limit(max), fs.createWriteStream(outFile))]);
+  const tooLarge = done.find((r) => r.status === "rejected" && (r.reason as Error).message.startsWith("too large"));
+  if (tooLarge) {
+    child.kill();
+    throw new Error("The demo download was damaged (too large for a demo).");
+  }
   const code = await exited;
   if (code !== 0) throw new Error(`The demo download was damaged (bzip2: ${stderr.trim() || `exit ${code}`}).`);
+  const failed = done.find((r) => r.status === "rejected");
+  if (failed) throw failed.reason;
 }
 
 /** The name CS2 gives a demo it downloads itself: match730_<the link's file name>_<replay server>.dem. */

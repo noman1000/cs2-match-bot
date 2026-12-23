@@ -87,7 +87,8 @@ export class SteamBot implements GameCoordinator {
 
   /** A Steam client and Game Coordinator handler, wired to this bot. */
   private newClient(): [SteamUser, GlobalOffensive] {
-    const client = new SteamUser({ renewRefreshTokens: true, autoRelogin: true });
+    // No data directory: steam-user would keep a Steam Guard token there as plain text.
+    const client = new SteamUser({ renewRefreshTokens: true, autoRelogin: true, dataDirectory: null });
     const gc = new GlobalOffensive(client);
     // Events from a client we've replaced (see checkConnection) are ignored.
     this.wire(client, gc, () => client === this.client);

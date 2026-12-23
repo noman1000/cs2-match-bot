@@ -14,9 +14,9 @@ export interface Config {
   statusPort: number;
   /** Password the app sends to use the API. Without it the API is off. */
   apiToken: string;
-  /** Encrypts the saved Steam login token (see login-token.ts). Empty: saved as plain text. */
+  /** Encrypts the saved Steam login token and auth codes (see login-token.ts). Empty: saved as plain text. */
   loginKey: string;
-  /** Address the API listens on: 0.0.0.0 in Docker (the port mapping limits it), 127.0.0.1 when the app runs the bot. */
+  /** Address the API listens on: only this computer, except in Docker (0.0.0.0 there; the port mapping limits it). */
   listenHost: string;
   /** Run by the desktop app: quit when the app closes our stdin (or dies). */
   exitWithStdin: boolean;
@@ -36,7 +36,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     statusPort: num("STATUS_PORT", 8730, 1),
     apiToken: (env.BOT_TOKEN ?? "").trim(),
     loginKey: (env.LOGIN_KEY ?? "").trim(),
-    listenHost: (env.LISTEN_HOST ?? "0.0.0.0").trim() || "0.0.0.0",
+    listenHost: (env.LISTEN_HOST ?? "").trim() || "127.0.0.1",
     exitWithStdin: env.EXIT_WITH_STDIN === "1",
   };
 }

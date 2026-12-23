@@ -289,9 +289,10 @@ test("the API needs the token, serves demos from the demos folder only, and neve
     assert.equal((await fetch(`${base}/api/status`)).status, 401);
     assert.equal((await fetch(`${base}/api/status`, { headers: { Authorization: "Bearer wrong" } })).status, 401);
 
+    // Web pages can't use the API: a browser's permission check gets no permission.
     const pre = await fetch(`${base}/api/status`, { method: "OPTIONS" });
-    assert.equal(pre.status, 204);
-    assert.equal(pre.headers.get("access-control-allow-private-network"), "true");
+    assert.equal(pre.status, 401);
+    assert.equal(pre.headers.get("access-control-allow-origin"), null);
 
     const res = await fetch(`${base}/api/status`, { headers: auth });
     const text = await res.text();
@@ -357,13 +358,15 @@ test("downloads and unpacks a .dem.bz2 to a dated .dem", { skip: !hasBzip2 && "b
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   const base = `http://127.0.0.1:${(server.address() as { port: number }).port}/730`;
   const dir = tmp();
+  const local = { allowed: () => true };
   try {
     const when = Date.UTC(2026, 11, 12, 21, 30);
-    const file = await downloadDemo(`${base}/ok.dem.bz2`, dir, "m1", when);
+    const file = await downloadDemo(`${base}/ok.dem.bz2`, dir, "m1", when, local);
     assert.deepEqual(fs.readFileSync(file), demo);
     assert.equal(Math.round(fs.statSync(file).mtimeMs / 1000), when / 1000);
-    await assert.rejects(downloadDemo(`${base}/gone.dem.bz2`, dir, "m2", null), DemoGoneError);
-    await assert.rejects(downloadDemo(`${base}/bad.dem.bz2`, dir, "m3", null), /damaged/);
+    await assert.rejects(downloadDemo(`${base}/gone.dem.bz2`, dir, "m2", null, local), DemoGoneError);
+    await assert.rejects(downloadDemo(`${base}/bad.dem.bz2`, dir, "m3", null, local), /damaged/);
+    await assert.rejects(downloadDemo(`${base}/ok.dem.bz2`, dir, "m4", null, { ...local, maxBytes: 100_000 }), /too large/);
     // Nothing half-written is left behind.
     assert.deepEqual(fs.readdirSync(dir), ["m1.dem"]);
   } finally {

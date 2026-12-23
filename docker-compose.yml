@@ -7,6 +7,12 @@ services:
     # Runs as the host user that owns data/ and the demos folder (install.sh fills these in on Linux).
     user: "${BOT_UID:-1000}:${BOT_GID:-1000}"
     env_file: .env
+    # The bot needs nothing but its two folders and the network.
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 200
     volumes:
       # Login token and what the bot has seen.
       - ./data:/data

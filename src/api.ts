@@ -16,6 +16,7 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { timingSafeEqual } from "node:crypto";
+import { pipeline } from "node:stream/promises";
 import type { Config } from "./config.ts";
 import type { State } from "./store.ts";
 import { followPlayer, InputError, startBackfill } from "./actions.ts";
@@ -87,15 +88,11 @@ function fileSize(file: string): number | null {
   }
 }
 
-const CORS = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
-  "Access-Control-Allow-Headers": "Authorization, Content-Type",
-  "Access-Control-Expose-Headers": "Content-Length, Content-Disposition",
-  // Lets the app's web view call a bot on this computer or the local network.
-  "Access-Control-Allow-Private-Network": "true",
-  "Access-Control-Max-Age": "600",
-};
+// No CORS headers: Postplant calls the bot from its own service, and web pages have no business here.
+const HEADERS = { "X-Content-Type-Options": "nosniff", "Cache-Control": "no-store" };
+const JSON_HEADERS = { ...HEADERS, "Content-Type": "application/json" };
+/** A token shorter than this is worth guessing at. The installers make 48 characters. */
+const MIN_TOKEN = 24;
 
 export function tokenMatches(header: string | undefined, token: string): boolean {
   if (!token) return false;
@@ -106,18 +103,33 @@ export function tokenMatches(header: string | undefined, token: string): boolean
 
 export function startApiServer(config: Config, v: BotView, log: (m: string) => void) {
   const send = (res: http.ServerResponse, status: number, body: unknown) => {
-    res.writeHead(status, { ...CORS, "Content-Type": "application/json" }).end(JSON.stringify(body));
+    res.writeHead(status, JSON_HEADERS).end(JSON.stringify(body));
+  };
+
+  // Wrong tokens show in the log, but at most once a minute.
+  let refused = 0;
+  let refusedLogged = 0;
+  const noteRefused = (from: string | undefined) => {
+    refused++;
+    if (Date.now() - refusedLogged < 60_000) return;
+    log(`API: refused ${refused} request${refused === 1 ? "" : "s"} with a wrong or missing token, the last from ${from ?? "?"}.`);
+    refused = 0;
+    refusedLogged = Date.now();
   };
 
   const server = http.createServer(async (req, res) => {
-    const url = new URL(req.url ?? "/", "http://bot");
-    const route = `${req.method} ${url.pathname}`;
+    let route = "";
     try {
-      if (req.method === "OPTIONS") return void res.writeHead(204, CORS).end();
+      const url = URL.parse(req.url ?? "/", "http://bot");
+      if (!url) return send(res, 400, { error: "Bad address." });
+      route = `${req.method} ${url.pathname}`;
       if (route === "GET /health") return send(res, 200, { ok: true, connected: v.connected() });
       if (!url.pathname.startsWith("/api/")) return send(res, 404, { error: "Not found." });
       if (!config.apiToken) return send(res, 503, { error: "BOT_TOKEN isn't set in the bot's .env, so the API is switched off." });
-      if (!tokenMatches(req.headers.authorization, config.apiToken)) return send(res, 401, { error: "Wrong or missing bot token." });
+      if (!tokenMatches(req.headers.authorization, config.apiToken)) {
+        noteRefused(req.socket.remoteAddress);
+        return send(res, 401, { error: "Wrong or missing bot token." });
+      }
 
       if (route === "GET /api/status") return send(res, 200, statusJson(config, v));
       if (route === "POST /api/check") {
@@ -169,44 +181,55 @@ export function startApiServer(config: Config, v: BotView, log: (m: string) => v
         return send(res, 200, { login: v.login() });
       }
       const demo = /^GET \/api\/demos\/(\d+)$/.exec(route);
-      if (demo) return sendDemo(res, config, v.state(), demo[1]!);
+      if (demo) return await sendDemo(res, config, v.state(), demo[1]!);
       return send(res, 404, { error: "Not found." });
     } catch (e) {
       if (e instanceof InputError) return send(res, 400, { error: e.message });
       log(`API ${route}: ${(e as Error).message}`);
+      if (res.headersSent) return void res.destroy();
       return send(res, 500, { error: (e as Error).message });
     }
   });
+  // Slow or idle connections can't pile up. (A request has to arrive in this time; answers may take longer.)
+  server.headersTimeout = 15_000;
+  server.requestTimeout = 30_000;
+  server.maxConnections = 100;
+  if (config.apiToken && config.apiToken.length < MIN_TOKEN) log(`BOT_TOKEN is short enough to guess: use at least ${MIN_TOKEN} random characters.`);
   server.on("error", (e) => log(`API unavailable: ${e.message}`));
   server.listen(config.statusPort, config.listenHost, () => log(`API on port ${config.statusPort}${config.apiToken ? "" : " (off: no BOT_TOKEN)"}.`));
   return server;
 }
 
-function sendDemo(res: http.ServerResponse, config: Config, state: State, matchId: string) {
+async function sendDemo(res: http.ServerResponse, config: Config, state: State, matchId: string): Promise<void> {
   const m = state.matches[matchId];
   if (!m || m.status !== "downloaded" || !m.file) {
-    return void res.writeHead(404, { ...CORS, "Content-Type": "application/json" }).end(JSON.stringify({ error: "The bot has no demo for that match." }));
+    return void res.writeHead(404, JSON_HEADERS).end(JSON.stringify({ error: "The bot has no demo for that match." }));
   }
   // Only ever serve files from the demos folder.
   const file = path.resolve(m.file);
   if (!file.startsWith(path.resolve(config.demosDir) + path.sep)) {
-    return void res.writeHead(403, CORS).end();
+    return void res.writeHead(403, HEADERS).end();
   }
   let size: number;
   try {
     size = fs.statSync(file).size;
   } catch {
     return void res
-      .writeHead(410, { ...CORS, "Content-Type": "application/json" })
+      .writeHead(410, JSON_HEADERS)
       .end(JSON.stringify({ error: "The demo file is gone from the bot's demos folder." }));
   }
   res.writeHead(200, {
-    ...CORS,
+    ...HEADERS,
     "Content-Type": "application/octet-stream",
     "Content-Length": String(size),
     "Content-Disposition": `attachment; filename="${path.basename(file)}"`,
   });
-  fs.createReadStream(file).pipe(res);
+  try {
+    // One that can't be read after all, or a caller that hangs up, ends this answer and nothing else.
+    await pipeline(fs.createReadStream(file, { end: Math.max(0, size - 1) }), res);
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "ERR_STREAM_PREMATURE_CLOSE") throw e;
+  }
 }
 
 const str = (v: unknown) => (typeof v === "string" ? v : "");

@@ -108,7 +108,8 @@ viewer's copy): [INSTALL-DOCKER.md](INSTALL-DOCKER.md).
 Run the installer on the server (Linux: `install.sh`), then set `BIND_ADDRESS=0.0.0.0` in `.env` and
 run `docker compose up -d`, so other computers on your network can reach the bot. In the app, use
 the server's address, e.g. `http://192.168.1.20:8730`, and the token from `.env`. Every request needs
-the token; don't forward the port to the internet.
+the token; don't forward the port to the internet. The connection is plain HTTP: see
+[Security](INSTALL-DOCKER.md#6-security) before logging in over it.
 
 ### API
 
@@ -144,7 +145,7 @@ their match pages.
 
 Settings are in `.env` (see `.env.example`): `STEAM_API_KEY`, `DEMOS_FOLDER`, `POLL_MINUTES`,
 `STATUS_PORT`, `BOT_TOKEN`, `BIND_ADDRESS`, `LOGIN_KEY`. `data/` holds the login token and the auth codes:
-keep it private. With `LOGIN_KEY` set, the login token is encrypted with it. Postplant sets one for the bot
+keep it private. With `LOGIN_KEY` set, both are encrypted with it. Postplant sets one for the bot
 it runs itself.
 
 ## Development

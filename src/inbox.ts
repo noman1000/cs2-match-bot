@@ -18,7 +18,7 @@ let posted = 0;
 
 export function postToInbox(dataDir: string, item: InboxItem) {
   const dir = inboxDir(dataDir);
-  fs.mkdirSync(dir, { recursive: true });
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   const seq = String(posted++ % 1e6).padStart(6, "0");
   const name = `${Date.now()}-${seq}-${Math.random().toString(36).slice(2, 8)}.json`;
   fs.writeFileSync(path.join(dir, `${name}.tmp`), JSON.stringify(item), { mode: 0o600 });

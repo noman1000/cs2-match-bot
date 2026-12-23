@@ -3,10 +3,21 @@
 import type { Config } from "./config.ts";
 import type { Player } from "./store.ts";
 import { postToInbox } from "./inbox.ts";
+import { LockedTokenError, openText, sealText } from "./login-token.ts";
 import { isAuthCode, isShareCode, isSteamId64, nextShareCode, SteamApiError } from "./steam-api.ts";
 
 /** A problem with what the user typed: shown to them as is (HTTP 400 in the API). */
 export class InputError extends Error {}
+
+/** A followed player's auth code, which may be stored encrypted. */
+export function authCodeOf(p: Player, loginKey: string): string {
+  try {
+    return openText(p.authCode, loginKey);
+  } catch (e) {
+    if (e instanceof LockedTokenError) throw new SteamApiError(0, "This player's authentication code can't be decrypted here. Follow them again.");
+    throw e;
+  }
+}
 
 /** Pulls a share code out of whatever was pasted (a bare code, or a steam:// link containing one). */
 export function cleanShareCode(input: string): string {
@@ -30,7 +41,7 @@ export async function followPlayer(config: Config, input: { steamId: string; aut
     if (e instanceof SteamApiError) throw new InputError(`Steam didn't accept those details: ${e.message}`);
     throw e;
   }
-  postToInbox(config.dataDir, { action: "add", player: { steamId, authCode, lastCode: shareCode, addedAt: Date.now() } });
+  postToInbox(config.dataDir, { action: "add", player: { steamId, authCode: sealText(authCode, config.loginKey), lastCode: shareCode, addedAt: Date.now() } });
   return steamId;
 }
 
@@ -41,7 +52,7 @@ export async function startBackfill(config: Config, players: Player[], input: st
   let lastError: Error | null = null;
   for (const p of players) {
     try {
-      await nextShareCode(config.apiKey, p.steamId, p.authCode, shareCode);
+      await nextShareCode(config.apiKey, p.steamId, authCodeOf(p, config.loginKey), shareCode);
     } catch (e) {
       if (!(e instanceof SteamApiError && e.status === 412)) lastError = e as Error;
       continue; // 412: not this player's match
