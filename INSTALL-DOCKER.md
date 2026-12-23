@@ -163,12 +163,24 @@ Run only one bot for each bot account. Two bots on the same Steam account log ea
 
 - **Keep it on your local network.** Do not forward port 8730 on your router and do not put it
   behind a public reverse proxy. A VPN into your home network is fine.
+- **The connection is encrypted** with a key made from `BOT_TOKEN`, on the same address and port, if
+  Postplant is newer than 0.10.16 and the token has at least 24 characters (the installer's has 48).
+  There are no certificates. Older versions of Postplant still connect without encryption; set
+  `REQUIRE_ENCRYPTION=1` in `.env` to refuse them. Leave it off if you reach the bot through an HTTPS
+  proxy.
+- **Change the token if others could have read it**, for example from an older, unencrypted
+  connection: put a new one in `.env` (`openssl rand -hex 24`), run `docker compose up -d`, and enter
+  it in Postplant.
+- **The container is locked down:** read-only except for `data/` and the demos folder, no Linux
+  capabilities, not root. The bot only downloads demos from Valve's replay servers.
 - **Secrets:**
   - `.env` holds the Steam Web API key and `BOT_TOKEN`.
   - `data/refresh-token` is a full login to the bot account for about 200 days (the bot renews it).
+    Set `LOGIN_KEY` in `.env` to encrypt it and the codes in `state.json`, which helps if `data/` is copied without `.env`.
   - `data/state.json` holds the followed players' match history authentication codes.
 
-  Keep these files private (`chmod 600 .env`). Keep the key and the token in a password
+  Keep these files private (`chmod 600 .env`, `chmod 700 data`; run `install.sh` again to do it).
+  Installers before December 2026 left `.env` readable for every user on the server. Keep the key and the token in a password
   manager too.
 
 ## 7. Backups
@@ -186,10 +198,11 @@ vzdump) does **not** include them.
 `GET /health` needs no token and returns:
 
 ```json
-{"ok":true,"connected":true}
+{"ok":true,"connected":true,"encryption":true}
 ```
 
 - `ok` shows that the bot is running.
+- `encryption` shows that Postplant can encrypt its connection to the bot.
 - `connected` shows that the bot account is logged in to Steam. If it stays `false`, the bot
   cannot get demo links. Log it in again.
 

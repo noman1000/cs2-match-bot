@@ -12,18 +12,19 @@ import { loadConfig, stateFile, tokenFile, type Config } from "./config.ts";
 import { Store } from "./store.ts";
 import { nextShareCode } from "./steam-api.ts";
 import { SteamBot } from "./gc.ts";
+import { sealText, writeToken } from "./login-token.ts";
 import { downloadDemo, findDemo } from "./download.ts";
 import { pollOnce } from "./poll.ts";
 import { applyInbox, postToInbox, readInbox } from "./inbox.ts";
 import { startApiServer } from "./api.ts";
-import { followPlayer, startBackfill } from "./actions.ts";
+import { authCodeOf, followPlayer, startBackfill } from "./actions.ts";
 
 const log = (msg: string) => console.log(`${new Date().toISOString()} ${msg}`);
 
 async function main() {
   const [cmd = "run", ...args] = process.argv.slice(2);
   const config = loadConfig();
-  fs.mkdirSync(config.dataDir, { recursive: true });
+  fs.mkdirSync(config.dataDir, { recursive: true, mode: 0o700 });
   switch (cmd) {
     case "run":
       return run(config);
@@ -47,10 +48,12 @@ async function run(config: Config) {
   if (!config.apiKey) throw new Error("STEAM_API_KEY isn't set. Put it in match-bot/.env (see .env.example).");
   fs.mkdirSync(config.demosDir, { recursive: true });
   const store = new Store(stateFile(config));
-  const bot = new SteamBot(tokenFile(config), log);
+  const bot = new SteamBot(tokenFile(config), log, config.loginKey);
   let lastPoll: number | null = null;
 
   for (const line of applyInbox(config.dataDir, store.state, Date.now())) log(line);
+  // Players followed before there was a LOGIN_KEY.
+  for (const p of store.state.players) p.authCode = sealText(p.authCode, config.loginKey);
   store.save();
   try {
     bot.start();
@@ -71,7 +74,7 @@ async function run(config: Config) {
       const r = await pollOnce({
         state: store.state,
         save: () => store.save(),
-        nextCode: (p, known) => nextShareCode(config.apiKey, p.steamId, p.authCode, known),
+        nextCode: async (p, known) => nextShareCode(config.apiKey, p.steamId, authCodeOf(p, config.loginKey), known),
         gc: bot,
         download: (url, name, t) => downloadDemo(url, config.demosDir, name, t),
         existing: (matchId, url) => findDemo([config.demosDir, ...config.otherDemoDirs], matchId, url),
@@ -150,7 +153,7 @@ async function login(config: Config) {
   const password = await askHidden("Password: ");
   if (!accountName || !password) throw new Error("Account name and password are both needed.");
 
-  const client = new SteamUser({ renewRefreshTokens: true });
+  const client = new SteamUser({ renewRefreshTokens: true, dataDirectory: null });
   const token = new Promise<string>((resolve) => client.once("refreshToken", resolve));
   const loggedOn = new Promise<void>((resolve, reject) => {
     client.once("loggedOn", () => resolve());
@@ -160,7 +163,7 @@ async function login(config: Config) {
   // (or waits for you to approve the login in the Steam mobile app).
   client.logOn({ accountName, password, machineName: "cs2-match-bot" });
   await loggedOn;
-  fs.writeFileSync(tokenFile(config), await token, { mode: 0o600 });
+  writeToken(tokenFile(config), await token, config.loginKey);
   console.log(`\nLogged in as ${client.steamID?.getSteamID64()}. Saved the login token.`);
 
   // CS2 is free, but the account still needs the license before the Game Coordinator will answer.

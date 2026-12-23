@@ -41,7 +41,9 @@ if ! docker compose version >/dev/null 2>&1; then
   exit 1
 fi
 
-# 2. Settings
+# 2. Settings. Only this user may read .env and data/: they hold the API key, bot token and Steam login.
+old_umask="$(umask)"
+umask 077
 if [ -f .env ]; then
   echo "Keeping the existing settings in .env (delete it to start over)."
 else
@@ -51,7 +53,6 @@ else
   if ! [[ "$key" =~ ^[0-9A-Fa-f]{32}$ ]]; then echo "That does not look like a Steam Web API key (32 hex characters)."; exit 1; fi
   folder="$(ask 'Folder to save demos in' "$HOME/CS2 Match Demos")"
   minutes="$(ask 'Check for new matches every how many minutes' 10)"
-  umask 077
   cat > .env <<EOF
 STEAM_API_KEY=$key
 DEMOS_FOLDER=$folder
@@ -60,7 +61,6 @@ STATUS_PORT=8730
 BOT_UID=$(id -u)
 BOT_GID=$(id -g)
 EOF
-  umask 022
   echo "Saved settings to .env."
 fi
 # The app connects to the bot with this token. Older setups have none yet: add one.
@@ -71,9 +71,13 @@ if ! grep -q '^BOT_TOKEN=.' .env; then
   mv .env.tmp .env
   echo "Made a bot token for Postplant."
 fi
-demos_folder="$(grep '^DEMOS_FOLDER=' .env | cut -d= -f2-)"
+demos_folder="$(grep '^DEMOS_FOLDER=' .env | cut -d= -f2- || true)"
 demos_folder="${demos_folder:-./demos}"
-mkdir -p data "$demos_folder"
+mkdir -p data
+chmod 600 .env
+chmod 700 data 2>/dev/null || echo "Couldn't make data/ private; check who owns it."
+umask "$old_umask"
+mkdir -p "$demos_folder"
 
 # 3. Build
 echo
@@ -97,8 +101,8 @@ done
 
 # 6. Start
 docker compose up -d
-port="$(grep '^STATUS_PORT=' .env | cut -d= -f2-)"
-bind="$(grep '^BIND_ADDRESS=' .env | cut -d= -f2-)"
+port="$(grep '^STATUS_PORT=' .env | cut -d= -f2- || true)"
+bind="$(grep '^BIND_ADDRESS=' .env | cut -d= -f2- || true)" # not in every .env
 host=127.0.0.1
 if [ "$bind" = "0.0.0.0" ]; then host="$(hostname -I 2>/dev/null | awk '{print $1}')"; host="${host:-this-server}"; fi
 echo

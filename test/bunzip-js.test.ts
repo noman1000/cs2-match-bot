@@ -32,9 +32,10 @@ test("unpacks .dem.bz2 downloads without a bzip2 command", { skip: !hasBzip2 && 
   const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "match-bot-bunzip-"));
   try {
-    const file = await downloadDemo(`${base}/ok.dem.bz2`, dir, "m", null);
+    const file = await downloadDemo(`${base}/ok.dem.bz2`, dir, "m", null, { allowed: () => true });
     assert.deepEqual(fs.readFileSync(file), demo);
-    await assert.rejects(downloadDemo(`${base}/bad.dem.bz2`, dir, "bad", null), /damaged/);
+    await assert.rejects(downloadDemo(`${base}/bad.dem.bz2`, dir, "bad", null, { allowed: () => true }), /damaged/);
+    await assert.rejects(downloadDemo(`${base}/ok.dem.bz2`, dir, "big", null, { allowed: () => true, maxBytes: 100_000 }), /too large/);
     assert.deepEqual(fs.readdirSync(dir), ["m.dem"]);
   } finally {
     server.close();

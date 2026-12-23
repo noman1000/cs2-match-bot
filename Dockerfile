@@ -11,6 +11,7 @@ COPY src ./src
 ENV NODE_ENV=production \
     DATA_DIR=/data \
     DEMOS_DIR=/demos \
+    LISTEN_HOST=0.0.0.0 \
     NODE_OPTIONS=--disable-warning=ExperimentalWarning
 
 RUN mkdir -p /data /demos && chown node:node /data /demos

@@ -14,7 +14,11 @@ export interface Config {
   statusPort: number;
   /** Password the app sends to use the API. Without it the API is off. */
   apiToken: string;
-  /** Address the API listens on: 0.0.0.0 in Docker (the port mapping limits it), 127.0.0.1 when the app runs the bot. */
+  /** Encrypts the saved Steam login token and auth codes (see login-token.ts). Empty: saved as plain text. */
+  loginKey: string;
+  /** Refuse API requests that aren't encrypted (older versions of Postplant, HTTPS proxies). */
+  requireEncryption: boolean;
+  /** Address the API listens on: only this computer, except in Docker (0.0.0.0 there; the port mapping limits it). */
   listenHost: string;
   /** Run by the desktop app: quit when the app closes our stdin (or dies). */
   exitWithStdin: boolean;
@@ -33,7 +37,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     pollMinutes: num("POLL_MINUTES", 10, 2),
     statusPort: num("STATUS_PORT", 8730, 1),
     apiToken: (env.BOT_TOKEN ?? "").trim(),
-    listenHost: (env.LISTEN_HOST ?? "0.0.0.0").trim() || "0.0.0.0",
+    loginKey: (env.LOGIN_KEY ?? "").trim(),
+    requireEncryption: /^(1|true|yes|on)$/i.test((env.REQUIRE_ENCRYPTION ?? "").trim()),
+    listenHost: (env.LISTEN_HOST ?? "").trim() || "127.0.0.1",
     exitWithStdin: env.EXIT_WITH_STDIN === "1",
   };
 }
