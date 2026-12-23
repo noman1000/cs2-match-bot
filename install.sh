@@ -71,7 +71,7 @@ if ! grep -q '^BOT_TOKEN=.' .env; then
   mv .env.tmp .env
   echo "Made a bot token for Postplant."
 fi
-demos_folder="$(grep '^DEMOS_FOLDER=' .env | cut -d= -f2-)"
+demos_folder="$(grep '^DEMOS_FOLDER=' .env | cut -d= -f2- || true)"
 demos_folder="${demos_folder:-./demos}"
 mkdir -p data
 chmod 600 .env
@@ -101,8 +101,8 @@ done
 
 # 6. Start
 docker compose up -d
-port="$(grep '^STATUS_PORT=' .env | cut -d= -f2-)"
-bind="$(grep '^BIND_ADDRESS=' .env | cut -d= -f2-)"
+port="$(grep '^STATUS_PORT=' .env | cut -d= -f2- || true)"
+bind="$(grep '^BIND_ADDRESS=' .env | cut -d= -f2- || true)" # not in every .env
 host=127.0.0.1
 if [ "$bind" = "0.0.0.0" ]; then host="$(hostname -I 2>/dev/null | awk '{print $1}')"; host="${host:-this-server}"; fi
 echo
