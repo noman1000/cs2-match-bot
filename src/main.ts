@@ -12,6 +12,7 @@ import { loadConfig, stateFile, tokenFile, type Config } from "./config.ts";
 import { Store } from "./store.ts";
 import { nextShareCode } from "./steam-api.ts";
 import { SteamBot } from "./gc.ts";
+import { writeToken } from "./login-token.ts";
 import { downloadDemo, findDemo } from "./download.ts";
 import { pollOnce } from "./poll.ts";
 import { applyInbox, postToInbox, readInbox } from "./inbox.ts";
@@ -47,7 +48,7 @@ async function run(config: Config) {
   if (!config.apiKey) throw new Error("STEAM_API_KEY isn't set. Put it in match-bot/.env (see .env.example).");
   fs.mkdirSync(config.demosDir, { recursive: true });
   const store = new Store(stateFile(config));
-  const bot = new SteamBot(tokenFile(config), log);
+  const bot = new SteamBot(tokenFile(config), log, config.loginKey);
   let lastPoll: number | null = null;
 
   for (const line of applyInbox(config.dataDir, store.state, Date.now())) log(line);
@@ -160,7 +161,7 @@ async function login(config: Config) {
   // (or waits for you to approve the login in the Steam mobile app).
   client.logOn({ accountName, password, machineName: "cs2-match-bot" });
   await loggedOn;
-  fs.writeFileSync(tokenFile(config), await token, { mode: 0o600 });
+  writeToken(tokenFile(config), await token, config.loginKey);
   console.log(`\nLogged in as ${client.steamID?.getSteamID64()}. Saved the login token.`);
 
   // CS2 is free, but the account still needs the license before the Game Coordinator will answer.

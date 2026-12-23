@@ -6,6 +6,7 @@ import SteamUser from "steam-user";
 import GlobalOffensive from "globaloffensive";
 import type { MatchInfo } from "globaloffensive";
 import { decodeShareCode } from "./steam-api.ts";
+import { LockedTokenError, readToken, writeToken } from "./login-token.ts";
 
 export interface GameInfo {
   matchId: string;
@@ -48,6 +49,8 @@ export class SteamBot implements GameCoordinator {
   client: SteamUser;
   gc: GlobalOffensive;
   tokenFile: string;
+  /** Encrypts the saved login token; empty: it's saved as plain text. */
+  private loginKey: string;
   log: Log;
   loggedIn = false;
   /** Requests go one at a time: Game Coordinator answers don't say which request they answer. */
@@ -73,8 +76,9 @@ export class SteamBot implements GameCoordinator {
   offlineSince: number | null = null;
   private watchdog: NodeJS.Timeout;
 
-  constructor(tokenFile: string, log: Log) {
+  constructor(tokenFile: string, log: Log, loginKey = "") {
     this.tokenFile = tokenFile;
+    this.loginKey = loginKey;
     this.log = log;
     [this.client, this.gc] = this.newClient();
     this.watchdog = setInterval(() => this.checkConnection(), WATCHDOG_MS);
@@ -117,7 +121,7 @@ export class SteamBot implements GameCoordinator {
     });
     client.on("refreshToken", (token: string) => {
       if (!live()) return;
-      fs.writeFileSync(this.tokenFile, token, { mode: 0o600 });
+      writeToken(this.tokenFile, token, this.loginKey);
       this.tokenMtime = fs.statSync(this.tokenFile).mtimeMs;
       this.log("Saved a Steam login token.");
     });
@@ -175,8 +179,13 @@ export class SteamBot implements GameCoordinator {
     let token: string;
     try {
       this.tokenMtime = fs.statSync(this.tokenFile).mtimeMs;
-      token = fs.readFileSync(this.tokenFile, "utf8").trim();
-    } catch {
+      token = readToken(this.tokenFile, this.loginKey);
+      this.tokenMtime = fs.statSync(this.tokenFile).mtimeMs; // reading may have encrypted it
+    } catch (e) {
+      if (e instanceof LockedTokenError) {
+        this.tokenIssue = "The saved login can't be decrypted here.";
+        throw new Error(`${this.tokenIssue} Log in again from the app's Match bot panel, or with the login command.`);
+      }
       this.tokenIssue = "The bot account isn't logged in yet.";
       throw new Error("The bot isn't logged in yet. Log in from the app's Match bot panel, or with the login command.");
     }

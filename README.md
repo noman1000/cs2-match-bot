@@ -143,8 +143,9 @@ weeks, so anything older is marked expired. Sites like Leetify and csstats.gg sh
 their match pages.
 
 Settings are in `.env` (see `.env.example`): `STEAM_API_KEY`, `DEMOS_FOLDER`, `POLL_MINUTES`,
-`STATUS_PORT`, `BOT_TOKEN`, `BIND_ADDRESS`. `data/` holds the login token and the auth codes: keep it
-private.
+`STATUS_PORT`, `BOT_TOKEN`, `BIND_ADDRESS`, `LOGIN_KEY`. `data/` holds the login token and the auth codes:
+keep it private. With `LOGIN_KEY` set, the login token is encrypted with it. Postplant sets one for the bot
+it runs itself.
 
 ## Development
 
@@ -161,6 +162,7 @@ DATA_DIR=./data DEMOS_DIR=./demos STEAM_API_KEY=… node src/main.ts run
 | --- | --- |
 | `src/steam-api.ts` | Share code checks and decoding; `GetNextMatchSharingCode` |
 | `src/gc.ts` | Bot account session and Game Coordinator requests (steam-user, globaloffensive) |
+| `src/login-token.ts` | Saves and reads the Steam login token, encrypted when there's a `LOGIN_KEY` |
 | `src/poll.ts` | One pass: find new matches, fetch links, download, retry rules |
 | `src/download.ts` | Streams a demo through bzip2 into `<name>.dem.part`, then renames it |
 | `src/inbox.ts` | `add-player` / `remove-player` requests, applied by the running bot |

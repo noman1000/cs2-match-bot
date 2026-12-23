@@ -166,6 +166,7 @@ Run only one bot for each bot account. Two bots on the same Steam account log ea
 - **Secrets:**
   - `.env` holds the Steam Web API key and `BOT_TOKEN`.
   - `data/refresh-token` is a full login to the bot account for about 200 days (the bot renews it).
+    Set `LOGIN_KEY` in `.env` to encrypt it, which helps if `data/` is copied without `.env`.
   - `data/state.json` holds the followed players' match history authentication codes.
 
   Keep these files private (`chmod 600 .env`). Keep the key and the token in a password
